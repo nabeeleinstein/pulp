@@ -1,7 +1,5 @@
 * text=auto eol=lf
 *.blood linguist-language=Blood
-mac/*.inc linguist-language=Objective-C
-mac/Guide.h linguist-language=Objective-C
 *.png binary
 *.icns binary
 *.wav binary

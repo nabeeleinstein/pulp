@@ -1,0 +1,59 @@
+namespace pulp
+
+@repr(C) @derive(Copy)
+struct XY { x: f64, y: f64 }
+@repr(C) @derive(Copy)
+struct Extent { w: f64, h: f64 }
+
+fn xy(x: f64, y: f64) -> XY { XY { x:x, y:y } }
+fn text_object(value: std.ffi.CStr) -> Handle needs { Desktop } {
+    Desktop.string(Desktop.string_class(),value)
+}
+
+// The compressed artwork is the approved, immutable RGBA texture. The liquid and reflections are computed per frame.
+fn load_glass() -> Vec<u8> needs { Desktop } {
+    let bundle=Desktop.bundle(Desktop.bundles())
+    let path=Desktop.asset(bundle,text_object(c"Glass"),text_object(c"lzfse"))
+    let data=Desktop.read(Desktop.data_class(),path)
+    let bytes: Vec<u8>=Vec.filled(561*521*4,0)
+    let size=bytes.len()
+    let n=Desktop.decode(mut bytes.view_of_mut(),size,Desktop.bytes(data),Desktop.length(data),0,0x801)
+    assert n==size
+    bytes
+}
+
+// The reference uses a top-left origin, while AppKit images draw bottom-up.
+fn studio(x: f64, y: f64) -> XY { xy(x, 1042.0-y) }
+
+fn contour() -> Handle needs { Desktop } {
+    let p=Desktop.path(Desktop.curves())
+    Desktop.start(p,studio(186.0,839.0))
+    Desktop.bend(p,studio(300.0,299.0),studio(-38.0,646.0),studio(56.0,338.0))
+    Desktop.bend(p,studio(466.0,215.0),studio(215.0,304.0),studio(305.0,195.0))
+    Desktop.bend(p,studio(554.0,205.0),studio(495.0,203.0),studio(524.0,200.0))
+    Desktop.bend(p,studio(708.0,108.0),studio(590.0,128.0),studio(665.0,94.0))
+    Desktop.bend(p,studio(710.0,156.0),studio(733.0,115.0),studio(737.0,151.0))
+    Desktop.bend(p,studio(644.0,207.0),studio(677.0,161.0),studio(658.0,178.0))
+    Desktop.line(p,studio(688.0,216.0))
+    Desktop.bend(p,studio(843.0,298.0),studio(835.0,194.0),studio(919.0,312.0))
+    Desktop.bend(p,studio(922.0,838.0),studio(1077.0,350.0),studio(1130.0,670.0))
+    Desktop.bend(p,studio(923.0,941.0),studio(926.0,852.0),studio(924.0,936.0))
+    Desktop.bend(p,studio(186.0,944.0),studio(916.0,1038.0),studio(206.0,1045.0))
+    Desktop.close(p)
+    p
+}
+
+fn draw_vessel(s: Session, src: [u8], mut pixels: [u8], view: Handle, mask: Handle) needs { Desktop } {
+    glass(s,src,mut pixels)
+    let space=text_object(c"NSDeviceRGBColorSpace")
+    let rep=Desktop.pixels(Desktop.alloc(Desktop.bitmap()),0,561,521,8,4,true,false,space,2,2244,32)
+    let _=Desktop.transfer(Desktop.destination(rep),pixels,pixels.len())
+    let image=Desktop.canvas(Desktop.alloc(Desktop.image()),Extent { w:1122.0,h:1042.0 })
+    Desktop.begin(image,false)
+    Desktop.clip(mask)
+    let _=Desktop.paint(rep,BoxRect {x:0.0,y:0.0,w:1122.0,h:1042.0})
+    Desktop.end(image)
+    Desktop.show_image(view,image)
+    Desktop.release(rep)
+    Desktop.release(image)
+}

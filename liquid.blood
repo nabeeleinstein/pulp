@@ -1,0 +1,135 @@
+namespace pulp
+
+// Points in the window are y-up. The liquid model measures y down from the stem.
+@derive(Copy)
+struct Motion {
+    last: f64 = 0.0
+    x: f64 = 0.0
+    y: f64 = 0.0
+    dragging: bool = false
+    active: bool = false
+}
+
+fn stir(mut s: Session, mut m: Motion, x: f64, y: f64, stamp: f64) -> bool {
+    let dt = stamp - m.last
+    let vx = (x-m.x)/std.num.max(0.001,dt)
+    let vy = (y-m.y)/std.num.max(0.001,dt)
+    m.x = x
+    m.y = y
+    m.last = stamp
+    if dt <= 0.0 || dt > 0.15 { return false }
+    sweep(mut s, x*4.488, y*4.49, vx, vy, dt)
+}
+
+// The probe feeds this application's own queue. It never moves the system cursor.
+fn post_pointer(app: Handle, win: Handle, kind: u64, x: f64, y: f64, time: f64) needs { Desktop } {
+    let e = Desktop.pointer(Desktop.events(),kind,xy(x,y),0,time,Desktop.number(win),0,1,1,0.0)
+    Desktop.post(app,e,false)
+}
+
+fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Session, src: [u8], mut pixels: [u8], probe: bool) needs { Desktop, std.sys.Stdio } {
+    let mode = text_object(c"kCFRunLoopDefaultMode")
+    let process = Desktop.process(Desktop.processes())
+    let workspace = Desktop.space(Desktop.spaces())
+    let m = Motion {}
+    let last: f64 = Desktop.seconds(process)
+    let began = last
+    let origin = Desktop.bounds(win)
+    let injected = false
+    let moved = false
+    let peak: f64 = 0.0
+    let wetted = false
+    let frames: u64 = 0
+    let running = true
+    let period: f64 = 1.0/45.0
+    while running {
+        let pool = Desktop.make(Desktop.pool())
+        let now = Desktop.seconds(process)
+        let reduce = Desktop.reduced(workspace)
+        if probe && !injected && now-began>0.55 {
+            for i in 0..6 {
+                let t = i.to_f64()
+                post_pointer(app,win,5,70.0+t*20.0,94.0,now-0.08+t*0.016)
+            }
+            injected = true
+        }
+        if probe && !moved && now-began>1.42 {
+            post_pointer(app,win,1,105.0,104.0,now)
+            post_pointer(app,win,6,146.0,111.0,now+0.01)
+            post_pointer(app,win,2,105.0,104.0,now+0.02)
+            moved = true
+        }
+        if probe && now-began>5.0 {
+            let rect = Desktop.bounds(win)
+            let dx = rect.x-origin.x
+            let dy = rect.y-origin.y
+            std.sys.Stdio.eprintln("frames $frames, peak tilt $peak, settled ${!m.active}, drag ($dx,$dy)")
+            assert std.f64.abs(dx-41.0)<1.0 && std.f64.abs(dy-7.0)<1.0
+            assert !m.active && (reduce || (wetted && peak>0.01))
+            running = false
+        }
+        // Sleep in the event queue whenever the glass is still.
+        let due = if m.active || probe {
+            Desktop.after(Desktop.dates(),std.num.max(0.0,period-(now-last)))
+        } else {
+            Desktop.future(Desktop.dates())
+        }
+        if Desktop.next(app,std.u64.MAX,due,mode,true) is .Some(e) {
+            let kind = Desktop.kind(e)
+            if kind==3 || (kind==10 && Desktop.key(e)==53) {
+                running = false
+            } else if kind==1 {
+                let p = Desktop.position(e)
+                m.dragging = true
+                m.x = p.x
+                m.y = p.y
+                m.last = 0.0
+            } else if kind==2 {
+                m.dragging = false
+            } else if kind==6 && m.dragging {
+                let p = Desktop.position(e)
+                let rect = Desktop.bounds(win)
+                let dx = p.x-m.x
+                let dy = p.y-m.y
+                Desktop.position_window(win,xy(rect.x+dx,rect.y+dy))
+                if !reduce {
+                    drag(mut s,dx,-dy)
+                    if !m.active { last = now }
+                    m.active = true
+                }
+            } else if kind==5 && !reduce {
+                let p = Desktop.position(e)
+                if stir(mut s,mut m,p.x,232.0-p.y,Desktop.stamp(e)) {
+                    if !m.active { last = now }
+                    m.active = true
+                    wetted = true
+                }
+            } else {
+                Desktop.deliver(app,e)
+            }
+        }
+        let stamp = Desktop.seconds(process)
+        if m.active && (reduce || stamp-last>=period) {
+            m.active = step(mut s,stamp-last,reduce)
+            peak = std.num.max(peak,std.f64.abs(s.slope))
+            draw_vessel(s,src,mut pixels,view,mask)
+            Desktop.display(win)
+            frames += 1
+            last = stamp
+        }
+        Desktop.refresh(app)
+        Desktop.drain(pool)
+    }
+}
+
+test "pointer motion starts inside the liquid and settles at the reference surface" {
+    let s = Session { fill:0.71 }
+    let m = Motion {}
+    assert !stir(mut s,mut m,62.0,138.0,1.0)
+    assert stir(mut s,mut m,96.0,138.0,1.024)
+    assert step(mut s,0.022,false)
+    assert s.slope != 0.0
+    for _ in 0..240 { let _ = step(mut s,0.022,false) }
+    assert s.slope==0.0 && s.crest==0.0 && s.wake_power==0.0
+    assert !stir(mut s,mut m,20.0,40.0,8.0)
+}

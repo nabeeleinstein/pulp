@@ -1,22 +1,33 @@
-# Building Pulp
+# Run the glass preview
 
-Use an Apple Silicon Mac with macOS 15 or newer, Apple Command Line Tools and [Blood](https://github.com/anomalyco/blood) 0.0.28. From the repository root run
+Use Blood 0.0.28 on an Apple Silicon Mac with macOS 15 or later and the Apple command line tools. Run from the root of the blood-native checkout.
 
 ```sh
-./build.sh
-open Pulp.app
+blood check
+blood lint
+blood test
+app="build/Pulp Blood.app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+cp Native/Info.plist "$app/Contents/"
+cp Assets/Glass.lzfse Art/Pulp.icns "$app/Contents/Resources/"
+blood build --release -o "$app/Contents/MacOS/PulpBlood"
+codesign --force --sign - "$app"
+open -n "$app"
 ```
 
-Blood handles the timer, session schedule, dial, waves and glass rendering. AppKit handles the window and menus. The build runs checks, lint and tests before compiling the native app and applying a local ad hoc signature.
+Right-click to quit. Standalone runs use a different bundle ID from the released app. The preview has no network, audio or preference access.
 
-Run `./smoke.sh` from a logged-in Mac desktop with a regular window open to exercise the controls, focus transitions, frost and audio. Test preferences are isolated. Use `PULP_CAPTURE=1 ./smoke.sh` to refresh screenshots.
+## How the window works
 
-The assets in Assets and Art are ready to use. To rebuild them, run `./assets.sh` with FFmpeg installed, then `./build.sh`, `./icon.sh` and `./build.sh` again.
+- [window.blood](../window.blood) creates a transparent, borderless AppKit window using the compiler’s built-in selector calls. Its only external libraries are macOS system components.
+- [vessel.blood](../vessel.blood) loads the original compressed glass artwork, clips the silhouette and displays the rendered pixels.
+- [liquid.blood](../liquid.blood) dispatches pointer and drag events and sleeps in the macOS event queue when the liquid is at rest.
+- [main.blood](../main.blood) integrates the liquid motion. [glass.blood](../glass.blood) shades the liquid, meniscus, reflections and bubbles. The artwork is a fixed texture. The liquid responds to input each frame.
 
-## Playback and privacy
+## Check the window
 
-White and brown noise play offline during focus and stop on pause and breaks. Choose Preview brown noise while idle to try it. Radio connects to the selected station during unmuted focus. Settings and any custom stream URL stay in local preferences. The frosted window uses macOS blur and window positions.
+```sh
+"$app/Contents/MacOS/PulpBlood" --probe
+```
 
-## Updating
-
-Quit Pulp, run `brew update` and `brew upgrade blood-pulp`, and launch with `pulp`. To remove the app use `brew uninstall blood-pulp`. Homebrew manages Pulp.app in its Cellar. You can drag it to your Dock from the folder opened by `open "$(brew --prefix blood-pulp)"`.
+The probe launches a real window, checks its transparency flag and posts pointer and drag events to its own queue. It checks the window displacement and the return to equilibrium, then exits. With Reduce Motion enabled it checks the displacement and allows a still liquid surface. The window can move 41 points right and 7 points up during this test.

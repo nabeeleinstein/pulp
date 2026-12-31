@@ -1,5 +1,22 @@
 Package {
     name: "pulp"
-    version: "1.3.4"
-    ffi: Ffi { symbols: ["pulp_*"] }
+    version: "0.1.0"
+    entry: "pulp.main"
+    ffi: Ffi {
+        symbols: [
+            "release", "setAcceptsMouseMovedEvents:", "activateIgnoringOtherApps:", "isOpaque", "isVisible", "windowNumber", "orderOut:",
+            "NSDate", "dateWithTimeIntervalSinceNow:", "distantFuture", "nextEventMatchingMask:untilDate:inMode:dequeue:", "sendEvent:", "updateWindows", "type", "locationInWindow", "timestamp", "keyCode", "setFrameOrigin:", "NSEvent", "frame", "displayIfNeeded", "NSProcessInfo", "processInfo", "systemUptime", "NSWorkspace", "sharedWorkspace", "accessibilityDisplayShouldReduceMotion", "postEvent:atStart:", "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
+            "NSApplication", "NSWindow", "NSColor", "sharedApplication",
+            "setActivationPolicy:", "finishLaunching", "alloc", "initWithContentRect:styleMask:backing:defer:",
+            "clearColor", "setOpaque:", "setBackgroundColor:", "setHasShadow:", "center",
+            "orderFrontRegardless", "setLevel:", "new", "drain", "NSAutoreleasePool",
+            "NSString", "stringWithUTF8String:", "NSBundle", "mainBundle", "pathForResource:ofType:",
+            "NSData", "dataWithContentsOfFile:", "length", "bytes", "compression_decode_buffer", "memcpy",
+            "NSBitmapImageRep", "initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bitmapFormat:bytesPerRow:bitsPerPixel:",
+            "bitmapData", "NSImage", "initWithSize:", "lockFocusFlipped:", "unlockFocus", "drawInRect:",
+            "NSImageView", "initWithFrame:", "setImage:", "setImageScaling:", "setContentView:",
+            "NSBezierPath", "bezierPath", "moveToPoint:", "lineToPoint:", "curveToPoint:controlPoint1:controlPoint2:", "closePath", "addClip",
+        ]
+        macos: Link { frameworks: ["AppKit", "Foundation"], libs: ["compression"] }
+    }
 }

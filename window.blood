@@ -1,0 +1,136 @@
+namespace pulp
+
+@repr(transparent)
+@derive(Copy)
+struct Handle { priv raw: u64 }
+
+@repr(C)
+@derive(Copy)
+struct BoxRect {
+    x: f64
+    y: f64
+    w: f64
+    h: f64
+}
+
+extern service Desktop {
+    @objc_class("NSAutoreleasePool") fn pool() -> Handle
+    @objc("new") fn make(cls: Handle) -> Handle
+    @objc("drain") fn drain(obj: Handle)
+    @objc_class("NSApplication") fn application() -> Handle
+    @objc("sharedApplication") fn shared(cls: Handle) -> Handle
+    @objc("setActivationPolicy:") fn policy(obj: Handle, mode: i64) -> bool
+    @objc("finishLaunching") fn finish(obj: Handle)
+    @objc_class("NSWindow") fn window() -> Handle
+    @objc("alloc") fn alloc(cls: Handle) -> Handle
+    @objc("initWithContentRect:styleMask:backing:defer:") fn create(obj: Handle, move rect: BoxRect, mask: u64, backing: u64, later: bool) -> Handle
+    @objc_class("NSColor") fn color() -> Handle
+    @objc("clearColor") fn clear(cls: Handle) -> Handle
+    @objc("setOpaque:") fn opaque(obj: Handle, yes: bool)
+    @objc("setBackgroundColor:") fn background(obj: Handle, color: Handle)
+    @objc("setHasShadow:") fn shadow(obj: Handle, yes: bool)
+    @objc("center") fn center(obj: Handle)
+    @objc("setLevel:") fn level(obj: Handle, layer: i64)
+    @objc("orderFrontRegardless") fn show(obj: Handle)
+    @objc_class("NSString") fn string_class() -> Handle
+    @objc("stringWithUTF8String:") fn string(cls: Handle, value: std.ffi.CStr) -> Handle
+    @objc_class("NSBundle") fn bundles() -> Handle
+    @objc("mainBundle") fn bundle(cls: Handle) -> Handle
+    @objc("pathForResource:ofType:") fn asset(bundle: Handle, name: Handle, ext: Handle) -> Handle
+    @objc_class("NSData") fn data_class() -> Handle
+    @objc("dataWithContentsOfFile:") fn read(cls: Handle, path: Handle) -> Handle
+    @objc("length") fn length(obj: Handle) -> u64
+    @objc("bytes") fn bytes(obj: Handle) -> u64
+    fn decode(@ptr mut dst: [u8], size: u64, src: u64, bytes: u64, scratch: u64, algorithm: u32) -> u64 = "compression_decode_buffer"
+    fn transfer(dst: u64, @ptr src: [u8], count: u64) -> u64 = "memcpy"
+    @objc_class("NSBitmapImageRep") fn bitmap() -> Handle
+    @objc("initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bitmapFormat:bytesPerRow:bitsPerPixel:")
+    fn pixels(obj: Handle, planes: u64, w: i64, h: i64, bits: i64, channels: i64, alpha: bool, planar: bool, space: Handle, format: u64, stride: i64, depth: i64) -> Handle
+    @objc("bitmapData") fn destination(obj: Handle) -> u64
+    @objc_class("NSImage") fn image() -> Handle
+    @objc("initWithSize:") fn canvas(obj: Handle, move size: Extent) -> Handle
+    @objc("lockFocusFlipped:") fn begin(obj: Handle, flipped: bool)
+    @objc("unlockFocus") fn end(obj: Handle)
+    @objc("drawInRect:") fn paint(obj: Handle, move bounds: BoxRect) -> bool
+    @objc_class("NSImageView") fn image_view() -> Handle
+    @objc("initWithFrame:") fn init_view(obj: Handle, move rect: BoxRect) -> Handle
+    @objc("setImage:") fn show_image(obj: Handle, image: Handle)
+    @objc("setImageScaling:") fn scaling(obj: Handle, mode: u64)
+    @objc("setContentView:") fn content(win: Handle, view: Handle)
+    @objc_class("NSBezierPath") fn curves() -> Handle
+    @objc("bezierPath") fn path(cls: Handle) -> Handle
+    @objc("moveToPoint:") fn start(obj: Handle, move point: XY)
+    @objc("lineToPoint:") fn line(obj: Handle, move point: XY)
+    @objc("curveToPoint:controlPoint1:controlPoint2:") fn bend(obj: Handle, move point: XY, move first: XY, move second: XY)
+    @objc("closePath") fn close(obj: Handle)
+    @objc("addClip") fn clip(obj: Handle)
+    @objc("release") fn release(obj: Handle)
+    @objc("setAcceptsMouseMovedEvents:") fn tracking(win: Handle, enabled: bool)
+    @objc("activateIgnoringOtherApps:") fn activate(app: Handle, yes: bool)
+    @objc("isOpaque") fn is_opaque(win: Handle) -> bool
+    @objc("isVisible") fn visible(win: Handle) -> bool
+    @objc("windowNumber") fn number(win: Handle) -> i64
+    @objc("orderOut:") fn hide(win: Handle, sender: Option<Handle>)
+    @objc_class("NSDate") fn dates() -> Handle
+    @objc("dateWithTimeIntervalSinceNow:") fn after(cls: Handle, delay: f64) -> Handle
+    @objc("distantFuture") fn future(cls: Handle) -> Handle
+    @objc("nextEventMatchingMask:untilDate:inMode:dequeue:") fn next(app: Handle, mask: u64, date: Handle, mode: Handle, dequeue: bool) -> Option<Handle>
+    @objc("sendEvent:") fn deliver(app: Handle, event: Handle)
+    @objc("updateWindows") fn refresh(app: Handle)
+    @objc("displayIfNeeded") fn display(win: Handle)
+    @objc("type") fn kind(event: Handle) -> u64
+    @objc("locationInWindow") fn position(event: Handle) -> XY
+    @objc("timestamp") fn stamp(event: Handle) -> f64
+    @objc("keyCode") fn key(event: Handle) -> u16
+    @objc("setFrameOrigin:") fn position_window(win: Handle, move pt: XY)
+    @objc_class("NSEvent") fn events() -> Handle
+    @objc("frame") fn bounds(obj: Handle) -> BoxRect
+    @objc_class("NSProcessInfo") fn processes() -> Handle
+    @objc("processInfo") fn process(cls: Handle) -> Handle
+    @objc("systemUptime") fn seconds(process: Handle) -> f64
+    @objc_class("NSWorkspace") fn spaces() -> Handle
+    @objc("sharedWorkspace") fn space(cls: Handle) -> Handle
+    @objc("accessibilityDisplayShouldReduceMotion") fn reduced(space: Handle) -> bool
+    @objc("postEvent:atStart:") fn post(app: Handle, event: Handle, first: bool)
+    @objc("mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:")
+    fn pointer(cls: Handle, kind: u64, move location: XY, flags:u64, time:f64, number:i64, context:u64, serial:i64, count:i64, force:f32) -> Handle
+}
+
+pub fn main() -> u8 {
+    provide { Desktop, std.sys.Host } {
+        let args=std.os.args()
+        let probe=args.len()>0 && args[0]=="--probe"
+        let pool=Desktop.make(Desktop.pool())
+        let app=Desktop.shared(Desktop.application())
+        let _ = Desktop.policy(app,1)
+        Desktop.finish(app)
+        let bounds=BoxRect { x:0.0,y:0.0,w:250.0,h:232.0 }
+        let win=Desktop.create(Desktop.alloc(Desktop.window()),bounds,0,2,false)
+        Desktop.opaque(win,false)
+        Desktop.background(win,Desktop.clear(Desktop.color()))
+        Desktop.shadow(win,false)
+        Desktop.center(win)
+        Desktop.level(win,3)
+        Desktop.tracking(win,true)
+        let view=Desktop.init_view(Desktop.alloc(Desktop.image_view()),bounds)
+        Desktop.scaling(view,1)
+        Desktop.content(win,view)
+        let src=load_glass()
+        let out=src.clone()
+        let s=Session { fill:0.71, angle:25.0 }
+        let path=contour()
+        draw_vessel(s,src.view_of(),mut out.view_of_mut(),view,path)
+        Desktop.show(win)
+        Desktop.activate(app,true)
+        Desktop.display(win)
+        assert Desktop.visible(win) && !Desktop.is_opaque(win)
+        let number=Desktop.number(win)
+        std.sys.Stdio.eprintln("Pulp Blood window $number")
+        liquid_loop(app,win,view,path,mut s,src.view_of(),mut out.view_of_mut(),probe)
+        Desktop.hide(win,.None)
+        Desktop.release(view)
+        Desktop.release(win)
+        Desktop.drain(pool)
+        0
+    }
+}

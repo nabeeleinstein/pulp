@@ -18,7 +18,6 @@ pub struct Dial {
 }
 
 // Positive means a captured stop, negative means the user turned away or broke through.
-@export("pulp_resistance")
 pub fn resistance(mut d: Dial, amount: f64, wheel: bool, now: f64) -> i64 {
     if d.detent == 0.0 { return 0 }
     let age = now - d.hold_since
@@ -32,7 +31,6 @@ pub fn resistance(mut d: Dial, amount: f64, wheel: bool, now: f64) -> i64 {
     if std.f64.abs(d.pressure) >= 9.0 { -1 } else { 1 }
 }
 
-@export("pulp_wheel")
 pub fn wheel_delta(mut d: Dial, amount: f64, precise: bool) -> f64 {
     if !precise { return std.f64.copysign(6.0,amount) }
     if d.remainder*amount < 0.0 { d.remainder=0.0 }
@@ -42,7 +40,6 @@ pub fn wheel_delta(mut d: Dial, amount: f64, precise: bool) -> f64 {
     ticks*6.0
 }
 
-@export("pulp_adjust")
 pub fn adjust(mut s: Session, mut d: Dial, delta: f64, wheel: bool, stamp: f64) -> i64 {
     d.landmark=false
     if s.duration==0 && delta<0.0 {
@@ -92,7 +89,6 @@ pub fn adjust(mut s: Session, mut d: Dial, delta: f64, wheel: bool, stamp: f64) 
     target
 }
 
-@export("pulp_rebound")
 pub fn rebound(offset: f64, t: f64) -> f64 {
     offset*(1.0-t)*(1.0-t)*std.f64.cos(5.0*t)
 }

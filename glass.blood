@@ -17,7 +17,6 @@ priv fn radius(y: f64) -> f64 {
     0.0
 }
 
-@export("pulp_glass")
 pub fn glass(s: Session, src: [u8], mut out: [u8]) {
     let width: u64 = 561
     if src.len() < width * 521 * 4 || out.len() < width * 521 * 4 { return }
