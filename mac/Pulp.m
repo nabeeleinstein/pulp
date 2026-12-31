@@ -32,17 +32,15 @@ static NSString *digits(int64_t n){
     NSInteger playingSource;
     BOOL dragging,nearControl;
     NSPoint dragOrigin,dragScreen;
-    double lastTurn,detent,scrollRemainder;
-    double holdSince,pressure,springStart,springOffset;
-    BOOL gestureHeld;
+    pulp_Dial dial;
+    double springStart,springOffset;
     NSTimer *settle;
     AVPlayer *radio;
-    double strain;
     NSPoint start,lastPoint;
     NSPanel *guidePanel;
-    int64_t initial,lastTick,shown,lastClick;
-    double distance,lastMotion,lastScroll,previousAngle;
-    BOOL loose,circular,spinning,fine,moving,editing,hover,stem,hidden;
+    int64_t lastTick,shown,lastClick;
+    double lastMotion,lastScroll,previousAngle;
+    BOOL circular,spinning,moving,editing,hover,stem,hidden;
     EventHotKeyRef hotKey;
 }
 @end
@@ -120,19 +118,19 @@ static OSStatus reveal(EventHandlerCallRef next,EventRef e,void *ctx){
     int64_t now=clockMS(),before=state.phase,previous=shown;
     if(action==3||action==2||(action==1&&value!=state.duration&&!spinning&&!moving)){
         [settle invalidate];settle=nil;
-        pressure=holdSince=detent=scrollRemainder=0;gestureHeld=NO;
+        dial.pressure=dial.hold_since=dial.detent=dial.remainder=0;dial.gesture=NO;
         if(action==2)state.angle=state.duration/60.0;
     }
     if(action==3){
-        moving=spinning=loose=stem=NO;
-        distance=strain=lastScroll=0;
+        moving=spinning=dial.loose=stem=NO;
+        dial.distance=dial.strain=lastScroll=0;
         frame=nil;
     }
     int64_t oldRest=state.rest;
 
     shown=pulp_cycle(&state,action,value,now);
-    if(action==3)strain=detent=lastTurn=0;
-    if(action==1 && !spinning && !loose && !strain && !moving)state.angle=state.duration/60.0;
+    if(action==3)dial.strain=dial.detent=dial.last_turn=0;
+    if(action==1 && !spinning && !dial.loose && !dial.strain && !moving)state.angle=state.duration/60.0;
     if(action==1 && state.duration<=60){[invitation invalidate];invitation=nil;lift=0;}
     if(action==1 && previous!=state.duration){
         if(previous && !spinning)[self invite];
@@ -242,7 +240,7 @@ static OSStatus reveal(EventHandlerCallRef next,EventRef e,void *ctx){
         else [self edit:nil];
     }else if([self onBase:p]){
         if(state.phase==1||state.phase==2)return;
-        [self clearStop];spinning=YES;initial=state.duration;distance=0;lastTurn=detent=0;start=p;fine=(event.modifierFlags & NSEventModifierFlagShift)!=0;
+        [self clearStop];spinning=YES;dial.initial=state.duration;dial.distance=0;dial.last_turn=dial.detent=0;start=p;dial.fine=(event.modifierFlags & NSEventModifierFlagShift)!=0;
         previousAngle=atan2(p.x-125,p.y-109);circular=NO;
     }else if(p.y<80&&fabs(p.x-125)<70){stem=YES;self.needsDisplay=YES;}
     else {
@@ -255,20 +253,20 @@ static OSStatus reveal(EventHandlerCallRef next,EventRef e,void *ctx){
 }
 -(void)clearStop{
     [settle invalidate];settle=nil;
-    pressure=holdSince=detent=scrollRemainder=0;
-    gestureHeld=NO;
-    if(!loose)state.angle=state.duration/60.0;
+    dial.pressure=dial.hold_since=dial.detent=dial.remainder=0;
+    dial.gesture=NO;
+    if(!dial.loose)state.angle=state.duration/60.0;
 }
 -(void)settleRing:(NSTimer *)sender{
     double t=MIN(1,(CACurrentMediaTime()-springStart)/.21);
-    state.angle=state.duration/60.0+springOffset*(1-t)*(1-t)*cos(5*t);
+    state.angle=state.duration/60.0+pulp_rebound(springOffset,t);
     frame=nil;self.needsDisplay=YES;
     if(t>=1){[settle invalidate];settle=nil;}
 }
 -(void)releaseRing{
     [settle invalidate];settle=nil;
     springOffset=state.angle-state.duration/60.0;
-    if(loose||strain||fabs(springOffset)<.001)return;
+    if(dial.loose||dial.strain||fabs(springOffset)<.001)return;
     if(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion){
         state.angle=state.duration/60.0;frame=nil;self.needsDisplay=YES;return;
     }
@@ -277,23 +275,10 @@ static OSStatus reveal(EventHandlerCallRef next,EventRef e,void *ctx){
     [NSRunLoop.mainRunLoop addTimer:settle forMode:NSRunLoopCommonModes];
 }
 -(BOOL)heldAtStop:(double)amount wheel:(BOOL)wheel{
-    if(!detent)return NO;
-    double age=CACurrentMediaTime()-holdSince;
-    if(detent*amount<=0 || (wheel && !gestureHeld && age>.23)){
-        [self clearStop];return NO;
-    }
-    // Absorb the fast tail of a swipe. Only deliberate follow-through counts.
-    double push=MIN(3.0,fabs(amount));
-    if(age<.14 || (gestureHeld && fabs(amount)>12)){
-        pressure=copysign(MIN(2.0,push),amount);
-    }else{
-        pressure+=copysign(push,amount);
-    }
-    if(fabs(pressure)>=9){
-        [self clearStop];
-        return NO;
-    }
-    state.angle=state.duration/60.0+pulp_tension(pressure);
+    int64_t lock=pulp_resistance(&dial,amount,wheel,CACurrentMediaTime());
+    if(lock<0)[self clearStop];
+    if(lock<=0)return NO;
+    state.angle=state.duration/60.0+pulp_tension(dial.pressure);
     frame=nil;self.needsDisplay=YES;
     [self releaseRing];
     return YES;
@@ -302,59 +287,26 @@ static OSStatus reveal(EventHandlerCallRef next,EventRef e,void *ctx){
 -(void)rotateBy:(double)delta wheel:(BOOL)wheel{
     if(!delta)return;
     BOOL feedback=![prefs() boolForKey:@"noHaptic"];
-    if(state.duration==0 && delta<0){
-        if(!loose){
-            strain-=delta;
-            if(strain<23){
-                state.angle=90-strain*.045;
-                [self change:0 value:0];frame=render(&state);self.needsDisplay=YES;
-                return;
-            }
-            loose=YES;
-            if(feedback)[NSHapticFeedbackManager.defaultPerformer performFeedbackPattern:NSHapticFeedbackPatternGeneric performanceTime:NSHapticFeedbackPerformanceTimeNow];
-        }
-        pulp_turn(&state,0,delta,delta,fine);
-        [self change:1 value:0];return;
+    if(!dial.fine && !wheel && [self heldAtStop:delta wheel:NO])return;
+    BOOL released=dial.loose;
+    int64_t target=pulp_adjust(&state,&dial,delta,wheel,CACurrentMediaTime());
+    BOOL landmark=dial.landmark;
+    if(dial.strain && !dial.loose){
+        frame=nil;self.needsDisplay=YES;return;
     }
-    if(loose||strain){loose=NO;strain=0;initial=0;distance=0;state.angle=0;}
-    double stamp=CACurrentMediaTime();
-    double elapsed=lastTurn?stamp-lastTurn:MAX(.05,fabs(delta)/60.0);
-    lastTurn=stamp;
-    if(!fine){
-        double velocity=delta/MAX(.008,elapsed);
-        if(!wheel)delta*=pulp_gain(velocity);
-        if(!wheel && [self heldAtStop:delta wheel:NO])return;
-    }
-    distance+=delta;
-    int64_t target=pulp_turn(&state,initial,distance,delta,fine);
-    BOOL landmark=NO;
-    if(!fine && target!=state.duration){
-        int64_t stop=pulp_stop(state.duration,target,state.focus);
-        if(stop){
-            detent=target>state.duration?1:-1;
-            target=stop;initial=stop;distance=scrollRemainder=0;
-            state.angle=stop/60.0;landmark=YES;
-            holdSince=stamp;pressure=0;
-        }
-    }
-    if(target>0 && target<35999){
-        double fraction=distance/6.0-round(distance/6.0);
-        state.angle=target/60.0+fraction*(fine?1.0/60.0:1.0);
+    if(!released && dial.loose && feedback){
+        [self testClick:nil];
     }
     BOOL major=target==0||landmark||(target!=state.duration&&target%300==0);
     // Leave the preferred stop distinct during a stream of trackpad deltas.
-    if(target!=state.duration && feedback && (landmark||target==0||(!gestureHeld&&(major||clockMS()-lastClick>85)))){
+    if(target!=state.duration && feedback && (landmark||target==0||(!dial.gesture&&(major||clockMS()-lastClick>85)))){
         [NSHapticFeedbackManager.defaultPerformer performFeedbackPattern:(target==0||landmark)?NSHapticFeedbackPatternGeneric:major?NSHapticFeedbackPatternLevelChange:NSHapticFeedbackPatternAlignment performanceTime:NSHapticFeedbackPerformanceTimeNow];lastClick=clockMS();
     }
-    if(landmark){
-        pressure=detent*1.65;
-        state.angle+=pulp_tension(pressure);
-        [self releaseRing];
-    }
+    if(landmark && !dial.loose)[self releaseRing];
     if(!moving)lastTick=clockMS();moving=YES;
     [self change:1 value:target];
-    if(target==0){state.angle=0;frame=nil;self.needsDisplay=YES;}
-    if(target==0||target==35999){initial=target;distance=0;}
+    if(target==0 && !dial.loose){state.angle=0;frame=nil;self.needsDisplay=YES;}
+
 }
 -(void)mouseDragged:(NSEvent *)event{
     if(dragging){
@@ -383,18 +335,18 @@ static OSStatus reveal(EventHandlerCallRef next,EventRef e,void *ctx){
 
     BOOL precise=(event.modifierFlags & NSEventModifierFlagShift)!=0;
     if(event.phase==NSEventPhaseEnded||event.phase==NSEventPhaseCancelled){
-        lastScroll=0;detent=pressure=scrollRemainder=0;gestureHeld=NO;
+        lastScroll=0;dial.detent=dial.pressure=dial.remainder=0;dial.gesture=NO;
         [self releaseRing];
-        if(!loose&&strain){strain=0;state.angle=0;[self change:1 value:0];}
+        if(!dial.loose&&dial.strain){dial.strain=0;state.angle=0;[self change:1 value:0];}
         return;
     }
     if(!NSPointInRect(location,NSMakeRect(12,12,226,257)))return;
     if(!event.scrollingDeltaX&&!event.scrollingDeltaY)return;
-    if(!lastScroll||event.timestamp-lastScroll>.25||event.phase==NSEventPhaseBegan||precise!=fine){
+    if(!lastScroll||event.timestamp-lastScroll>.25||event.phase==NSEventPhaseBegan||precise!=dial.fine){
         [self clearStop];
-        initial=state.duration;distance=0;lastTurn=0;fine=precise;
+        dial.initial=state.duration;dial.distance=0;dial.last_turn=0;dial.fine=precise;
     }
-    gestureHeld=event.phase!=NSEventPhaseNone;
+    dial.gesture=event.phase!=NSEventPhaseNone;
     lastScroll=event.timestamp;
     double dx=event.scrollingDeltaX,dy=event.scrollingDeltaY;
     double amount=fabs(dx)>fabs(dy)?dx:dy;
@@ -402,28 +354,19 @@ static OSStatus reveal(EventHandlerCallRef next,EventRef e,void *ctx){
 }
 -(void)wheelAmount:(double)amount preciseDevice:(BOOL)trackpad{
     if(!amount)return;
-    if(!fine && [self heldAtStop:trackpad?amount*.45:copysign(3,amount) wheel:YES])return;
-    if(!detent && settle)[self clearStop];
-    if(!trackpad){
-        [self rotateBy:copysign(6,amount) wheel:YES];
-        return;
-    }
-    if(scrollRemainder*amount<0)scrollRemainder=0;
-    scrollRemainder+=amount;
-    double ticks=trunc(scrollRemainder/14.0);
-    if(ticks==0)return;
-    scrollRemainder-=ticks*14;
-    [self rotateBy:ticks*6 wheel:YES];
-
+    if(!dial.fine && [self heldAtStop:trackpad?amount*.45:copysign(3,amount) wheel:YES])return;
+    if(!dial.detent && settle)[self clearStop];
+    double points=pulp_wheel(&dial,amount,trackpad);
+    if(points)[self rotateBy:points wheel:YES];
 }
 -(void)mouseUp:(NSEvent *)event{
     dragging=NO;
-    if(strain&&!loose){strain=0;state.angle=0;[self change:1 value:0];}
-    if(spinning && !loose){
+    if(dial.strain&&!dial.loose){dial.strain=0;state.angle=0;[self change:1 value:0];}
+    if(spinning && !dial.loose){
         [self clearStop];
         state.angle=state.duration/60.0;
         frame=nil;self.needsDisplay=YES;
-        if(distance!=0)[self invite];
+        if(dial.distance!=0)[self invite];
     }
     spinning=NO;
     if(stem){stem=NO;[self toggle:nil];}
@@ -466,7 +409,7 @@ static OSStatus reveal(EventHandlerCallRef next,EventRef e,void *ctx){
     int64_t seconds=pulp_parse(data.bytes,data.length);
     [entry removeFromSuperview];entry=nil;
     if([note.userInfo[@"NSTextMovement"] integerValue]!=NSCancelTextMovement){
-        if(seconds){loose=NO;strain=0;state.angle=seconds/60.0;[self change:1 value:seconds];}
+        if(seconds){dial.loose=NO;dial.strain=0;state.angle=seconds/60.0;[self change:1 value:seconds];}
         else if([entryText rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0:"].invertedSet].location==NSNotFound&&[entryText containsString:@"0"])[self reset:nil];
         else NSBeep();
     }

@@ -1,0 +1,110 @@
+namespace pulp
+
+// Dial state persists for a single gesture. Distances use six points per tick.
+@repr(C)
+pub struct Dial {
+    pub initial: i64 = 0
+    pub distance: f64 = 0.0
+    pub last_turn: f64 = 0.0
+    pub detent: f64 = 0.0
+    pub hold_since: f64 = 0.0
+    pub pressure: f64 = 0.0
+    pub remainder: f64 = 0.0
+    pub strain: f64 = 0.0
+    pub loose: bool = false
+    pub fine: bool = false
+    pub gesture: bool = false
+    pub landmark: bool = false
+}
+
+// Positive means a captured stop, negative means the user turned away or broke through.
+@export("pulp_resistance")
+pub fn resistance(mut d: Dial, amount: f64, wheel: bool, now: f64) -> i64 {
+    if d.detent == 0.0 { return 0 }
+    let age = now - d.hold_since
+    if d.detent*amount <= 0.0 || (wheel && !d.gesture && age > 0.23) { return -1 }
+    let push = std.f64.copysign(std.num.min(3.0,std.f64.abs(amount)),amount)
+    if age < 0.14 || (d.gesture && std.f64.abs(amount)>12.0) {
+        d.pressure = std.num.clamp(push,-2.0,2.0)
+    } else {
+        d.pressure += push
+    }
+    if std.f64.abs(d.pressure) >= 9.0 { -1 } else { 1 }
+}
+
+@export("pulp_wheel")
+pub fn wheel_delta(mut d: Dial, amount: f64, precise: bool) -> f64 {
+    if !precise { return std.f64.copysign(6.0,amount) }
+    if d.remainder*amount < 0.0 { d.remainder=0.0 }
+    d.remainder += amount
+    let ticks=std.f64.trunc(d.remainder/14.0)
+    d.remainder-=ticks*14.0
+    ticks*6.0
+}
+
+@export("pulp_adjust")
+pub fn adjust(mut s: Session, mut d: Dial, delta: f64, wheel: bool, stamp: f64) -> i64 {
+    d.landmark=false
+    if s.duration==0 && delta<0.0 {
+        if !d.loose {
+            d.strain-=delta
+            if d.strain<23.0 {
+                s.angle=90.0-d.strain*0.045
+                return 0
+            }
+            d.loose=true
+            d.landmark=true
+        }
+        let _ = turn(mut s,0,delta,delta,d.fine)
+        return 0
+    }
+    if d.loose || d.strain!=0.0 {
+        d.loose=false
+        d.strain=0.0
+        d.initial=0
+        d.distance=0.0
+        s.angle=0.0
+    }
+    let elapsed=if d.last_turn>0.0 { stamp-d.last_turn } else { std.num.max(0.05,std.f64.abs(delta)/60.0) }
+    d.last_turn=stamp
+    let points=if d.fine || wheel { delta } else { delta*gain(delta/std.num.max(0.008,elapsed)) }
+    d.distance+=points
+    let target=turn(mut s,d.initial,d.distance,points,d.fine)
+    let stop=if d.fine { 0 } else { stop_at(s.duration,target,s.focus) }
+    if stop>0 {
+        d.detent=if target>s.duration { 1.0 } else { -1.0 }
+        d.initial=stop
+        d.distance=0.0
+        d.remainder=0.0
+        d.landmark=true
+        d.hold_since=stamp
+        d.pressure=d.detent*1.65
+        s.angle=stop.to_f64()/60.0+tension(d.pressure)
+        return stop
+    }
+    if target==0 || target==35999 {
+        d.initial=target
+        d.distance=0.0
+    }
+    let ticks=d.distance/6.0
+    let units=if d.fine { 1.0/60.0 } else { 1.0 }
+    s.angle=target.to_f64()/60.0+(ticks-std.f64.round(ticks))*units
+    target
+}
+
+@export("pulp_rebound")
+pub fn rebound(offset: f64, t: f64) -> f64 {
+    offset*(1.0-t)*(1.0-t)*std.f64.cos(5.0*t)
+}
+
+test "partial wheel strokes and follow-through" {
+    let d=Dial { initial: 1440, gesture: true }
+    let s=Session { duration: 1440 }
+    assert wheel_delta(mut d,7.0,true)==0.0
+    let delta=wheel_delta(mut d,7.0,true)
+    assert adjust(mut s,mut d,delta,true,1.0)==1500
+    assert d.landmark && d.distance==0.0
+    assert resistance(mut d,120.0,true,1.3)==1
+    assert resistance(mut d,-1.0,true,1.4)==-1
+    assert rebound(0.3,1.0)==0.0
+}
