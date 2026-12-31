@@ -16,7 +16,7 @@ Apple Silicon · macOS 15+ · [Homebrew](https://brew.sh)
 brew install nabeeleinstein/tap/blood-pulp
 ```
 
-Homebrew installs [Blood](https://github.com/anomalyco/blood) and builds Pulp on your Mac. Run `pulp` to open it. Look for the timer in your menu bar.
+Run **`pulp`** to open it. Homebrew gets [Blood](https://github.com/anomalyco/blood) automatically for the build. After your first install, `brew upgrade blood-pulp` keeps it fresh.
 
 ## Take it for a spin
 
