@@ -1,0 +1,158 @@
+namespace pulp
+
+// Coordinates are measured on the 1122 pt studio reference. Render at 2x Retina.
+fn unit(x: f64) -> f64 { std.num.clamp(x, 0.0, 1.0) }
+fn byte(x: f64) -> u8 { std.num.clamp(x, 0.0, 255.0).to_u8() }
+fn mix(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
+
+// Width of the inside wall, sampled along the vessel's vertical profile.
+priv fn radius(y: f64) -> f64 {
+    let heights: [f64] = [290.0, 320.0, 360.0, 400.0, 450.0, 500.0, 560.0, 610.0, 670.0, 730.0, 780.0, 810.0, 835.0, 855.0, 875.0, 888.0]
+    let widths: [f64] = [150.0, 265.0, 335.0, 382.0, 426.0, 451.0, 464.0, 462.0, 448.0, 420.0, 381.0, 345.0, 302.0, 228.0, 118.0, 0.0]
+    for i in 1..heights.len() {
+        if y <= heights[i] {
+            return mix(widths[i-1], widths[i], (y-heights[i-1])/(heights[i]-heights[i-1]))
+        }
+    }
+    0.0
+}
+
+@export("pulp_glass")
+pub fn glass(s: Session, src: [u8], mut out: [u8]) {
+    let width: u64 = 561
+    if src.len() < width * 521 * 4 || out.len() < width * 521 * 4 { return }
+    let level = height(s.fill)
+    let span = std.num.max(1.0, radius(level))
+    let spin = s.slope*0.16
+    let displacement: Vec<f64> = Vec.filled(561, 0.0)
+    for col in 34..524 {
+        let x = col.to_f64()*2.0
+        let q = (x-557.0)/465.0
+        let shift = s.crest*44.0*(1.0-3.0*q*q)
+        if s.wake_power != 0.0 || s.wake_vertical != 0.0 {
+            let dir = if x < s.wake_x { -1.0 } else { 1.0 }
+            let d = (std.f64.abs(x-s.wake_x)-s.wake_age*650.0)/97.0
+            // A trough at the cursor and a pressure ridge ahead of the stroke.
+            shift += (s.wake_vertical*34.0*std.f64.cos(d*1.8)-s.wake_power*54.0*dir*unit(std.f64.abs(x-s.wake_x)/95.0)*std.f64.sin(d*1.65))/(1.0+d*d)
+        }
+        displacement[col] = shift
+    }
+    let wave = s.ripple
+    let emerald = s.green
+    for row in 145..442 {
+        let y = row.to_f64() * 2.0
+        let wall = radius(y)
+        let depth = unit((y-440.0)/430.0)
+        for col in 34..524 {
+            let x = col.to_f64()*2.0
+            let dx = x-557.0
+            let edge = wall - std.f64.abs(dx)
+            let idx = (row*width+col)*4
+            if edge < -28.0 || y < 320.0 { continue }
+            let u = dx / span
+            let t = dx / 465.0
+            let bend = unit(edge/100.0)
+            let roll = spin * bend * 48.0 * unit((y-390.0)/100.0) * unit((873.0-y)/90.0)
+            let sample = (row*width+(col.to_f64()-roll*0.5).to_u64())*4
+            let r = src[sample].to_f64()
+            let g = src[sample+1].to_f64()
+            let b = src[sample+2].to_f64()
+            if y < 410.0 && (g > r + 2.0 || (y < 342.0 + 0.00158*dx*dx && std.f64.abs(dx)<195.0)) { continue }
+            // Separate achromatic highlights from the ruby transmission.
+            let dye = unit((r-g-9.0)/34.0) * unit((y-407.0)/35.0)
+            let caustic = unit((r-g-85.0)/155.0)
+            let oldLine = 542.0 - 27.0*t - 72.0*t*t
+            let seam = unit((28.0-std.f64.abs(y-oldLine))/10.0)
+            let band = unit((y-414.0)/32.0)*unit((562.0-y)/19.0)*unit((edge+12.0)/26.0)
+            let a = unit((y-412.0)/150.0)
+            let direction = if dx > 0.0 { 1.0 } else { -1.0 }
+            let arc = direction * (34.0 + 30.0*std.f64.abs(t)) * a * (1.65-0.65*a)
+            let above = ((y*0.5-a*66.0).to_u64()*width+((x-roll-arc)*0.5).to_u64())*4
+            let high = src[above+1].to_f64()
+            let gleam = std.num.max(0.0,high-78.0)*unit((571.0-y)/146.0)
+            let glint = mix(std.num.max(0.0,g-68.0),gleam,band)
+            let neutral = 65.0 + 32.0*depth + 53.0*caustic*(1.0-seam) + 0.4*g
+            let clean = 68.0 + 32.0*depth + gleam + unit((40.0-edge)/40.0)*23.0
+            let airR = mix(mix(r,neutral,dye),clean,band)
+            let airG = mix(mix(g,neutral,dye),clean,band)
+            let airB = mix(mix(b,neutral+8.0,dye),clean+8.0,band)
+            let z = std.f64.sqrt(unit(1.0-u*u))*unit(edge/38.0)
+            let ripple = wave * 42.0 * (4.0*t*t-1.0)*t
+            let offset = displacement[col]-dx*s.slope+ripple
+            let surface = level + std.num.clamp(offset, -0.82*(level-317.0), 0.9*(878.0-level)) - 13.0*unit(1.0-edge/22.0)
+            let front = y - surface - 36.0*z
+            let back = y - surface + 32.0*z
+            let liquid = unit((back+2.0)/4.0)*unit((edge+7.0)/10.0)*unit(s.fill*40.0)
+            let lens = unit((front+3.0)/6.0)
+            let rim = unit((4.0-std.f64.abs(front))/3.4)
+            let rear = unit((4.0-std.f64.abs(back))/4.0)
+            let halo = unit(1.0-edge/95.0)
+            let crimson = 53.0 + 62.0*depth*depth + 110.0*halo*halo + glint
+            let base = mix(crimson,r,dye*unit((y-551.0)/30.0))
+            let shine = glint*0.94 + g*0.25*dye*(1.0-band)
+            let pigment = mix(76.0+halo*98.0+glint+unit((back-10.0)/35.0)*32.0,base,lens) + rim*173.0 + rear*55.0
+            let light = shine + (1.0-lens)*(14.0+unit(-front/64.0)*28.0) + rim*24.0
+            let red = mix(pigment,light*0.95,emerald)
+            let green = mix(light,pigment*0.97,emerald)
+            let blue = light+3.0+emerald*std.num.max(0.0,pigment-light)*0.38
+            out[idx] = byte(mix(airR,red,liquid))
+            out[idx+1] = byte(mix(airG,green,liquid))
+            out[idx+2] = byte(mix(airB,blue,liquid))
+            out[idx+3] = byte(mix(178.0+77.0*unit((airR-80.0)/85.0),255.0,liquid))
+        }
+    }
+    // Short-lived bubbles during a wake or refill, clipped below the meniscus.
+    if s.green > 0.0 || s.wake_power != 0.0 {
+        for k in 0..5 {
+            let f = k.to_f64()
+            let progress = if s.green > 0.0 { s.fill*1.5-f*0.11 } else { s.wake_age*1.35-f*0.08 }
+            if progress <= 0.0 || progress >= 1.0 { continue }
+            let cx = 281.0 + (f-2.0)*44.0 + 5.0*std.f64.sin(f+progress*5.0)
+            let cy = 408.0 - progress*(118.0 + f*9.0)
+            if cy*2.0 < level + 60.0 + 250.0*std.f64.abs(s.slope) { continue }
+            let size = (2.7+f*0.4)*unit(5.0*progress)*unit(5.0*(1.0-progress))
+            for by in 0..12 {
+                for bx in 0..12 {
+                    let px = bx.to_f64()-6.0
+                    let py = by.to_f64()-6.0
+                    let ring = unit(1.0-std.f64.abs(std.f64.sqrt(px*px+py*py)-size))
+                    let j = ((cy+py).to_u64()*width+(cx+px).to_u64())*4
+                    let glow = ring*unit(size)*(53.0-8.0*py-5.0*px)
+                    out[j] = byte(out[j].to_f64()+glow)
+                    out[j+1] = byte(out[j+1].to_f64()+glow*0.8)
+                    out[j+2] = byte(out[j+2].to_f64()+glow*0.6)
+                }
+            }
+        }
+    }
+    // Project evenly spaced engravings around a cylinder under the fixed red index.
+    for col in 98..457 {
+        let u = (col.to_f64()*2.0-555.0)/371.0
+        let face = std.f64.sqrt(1.0-u*u)
+        let middle = 892.0 + 65.0*face
+        let tick = std.f64.asin(u)*14.3239448783+s.angle
+        let nearest = std.f64.round(tick)
+        let major = nearest.to_i64()%5 == 0
+        let dist = (tick-nearest)*25.9*face
+        let landmark = nearest.to_i64()%25 == 0 || nearest.to_i64()*60 == s.focus
+        let size = if landmark { 25.0 } else if major { 17.0 } else { 8.0 }
+        let ink = if major { 122.0 } else { 91.0 }
+        let above = ((middle-27.0)*0.5).to_u64()
+        let below = ((middle+29.0)*0.5).to_u64()
+        for row in (above+1)..below {
+            let delta = row.to_f64()*2.0-middle
+            let fade = unit((27.0-std.f64.abs(delta))/4.0)
+            let line = unit((size-std.f64.abs(delta)+1.0)*0.6)
+            let relief = line*(unit(1.6-std.f64.abs(dist-2.0)*0.8)*38.0-unit(1.42-std.f64.abs(dist)*0.67)*ink)
+            for k in 0..3 {
+                let p = (row*width+col)*4+k
+                let ivory = mix(src[(above*width+col)*4+k].to_f64(),src[(below*width+col)*4+k].to_f64(),unit((delta+27.0)/56.0))
+                out[p] = byte(mix(src[p].to_f64(),if major || landmark { mix(ivory,if k==0 { 188.0 } else { 29.0 },line*unit(2.5-std.f64.abs(dist)*0.78)) } else { ivory+relief },fade))
+            }
+        }
+    }
+}
+
+priv fn height(fill: f64) -> f64 {
+    878.0 - 460.0 * fill - 19.0 * (1.0 - fill) * fill
+}

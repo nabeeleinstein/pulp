@@ -1,0 +1,375 @@
+namespace pulp
+
+@repr(C)
+pub struct Session {
+    pub duration: i64 = 1500
+    pub left: i64 = 1500000
+    pub deadline: i64 = 0
+    pub phase: i64 = 0
+    pub angle: f64 = 0.0
+    pub slope: f64 = 0.0
+    pub speed: f64 = 0.0
+    pub crest: f64 = 0.0
+    pub crest_speed: f64 = 0.0
+    pub wake_vertical: f64 = 0.0
+    pub ripple: f64 = 0.0
+    pub fill: f64 = 1.0
+    pub wake_x: f64 = 0.0
+    pub wake_age: f64 = 0.0
+    pub wake_power: f64 = 0.0
+    pub focus: i64 = 1500
+    pub short_break: i64 = 300
+    pub long_break: i64 = 900
+    pub every: i64 = 4
+    pub completed: i64 = 0
+    pub rest: i64 = 0
+    pub automatic: i64 = 0
+    pub green: f64 = 0.0
+}
+
+// Actions: tick, set seconds, toggle, reset, turn by points.
+@export("pulp_event")
+pub fn event(mut s: Session, action: i64, value: i64, now: i64) -> i64 {
+    if s.phase == 1 {
+        s.left = std.num.max(0, s.deadline - now)
+        if s.left == 0 {
+            s.phase = 3
+            s.deadline = now
+        }
+    }
+    if action == 3 || (s.phase == 3 && action != 0) {
+        s.phase = 0
+        s.left = s.duration * 1000
+    }
+    if action == 3 {
+        s.angle = 0.0
+        let _ = step(mut s,0.0,true)
+    }
+    if action == 1 && s.phase == 0 {
+        s.duration = std.num.clamp(value, 0, 35999)
+        s.left = s.duration * 1000
+    }
+    if action == 2 && s.duration > 0 {
+        if s.phase == 1 {
+            s.phase = 2
+        } else {
+            s.deadline = now + s.left
+            s.phase = 1
+        }
+    }
+    s.green = if s.phase == 3 { 1.0 } else { 0.0 }
+    if s.phase == 3 {
+        let t = std.num.clamp((now - s.deadline).to_f64() / 3000.0, 0.0, 1.0)
+        s.fill = t * t * (3.0 - 2.0 * t)
+    } else {
+        s.fill = if s.phase==0 || s.duration == 0 { 0.0 } else { s.left.to_f64() / (1000.0 * s.duration.to_f64()) }
+    }
+    (s.left + 999) / 1000
+}
+
+test "sleep and pause" {
+    let s = Session {}
+    assert event(mut s, 2, 0, 100) == 1500
+    assert event(mut s, 2, 0, 30100) == 1470
+    assert event(mut s, 2, 0, 90000) == 1470
+    assert event(mut s, 0, 0, 2000000) == 0
+    assert s.phase == 3
+}
+
+@export("pulp_parse")
+pub fn parse_time(input: [u8]) -> i64 {
+    let raw = std.text.from_utf8_slice(input) catch { std.Malformed { .. } => return 0 }
+    let parts = raw.trim().split(":")
+    if parts.len() == 0 || parts.len() > 3 { return 0 }
+    let total: i64 = 0
+    for i in 0..parts.len() {
+        let n = std.num.parse_u64(parts[i]) catch { std.Malformed { .. } => return 0, std.Overflow => return 0 }
+        if n > 599 || (i > 0 && n >= 60) { return 0 }
+        total = total * 60 + n.to_i64()
+    }
+    if parts.len() == 1 { total *= 60 }
+    if total > 35999 { return 0 }
+    total
+}
+
+@export("pulp_turn")
+pub fn turn(mut s: Session, initial: i64, distance: f64, delta: f64, fine: bool) -> i64 {
+    if s.phase == 1 || s.phase == 2 { return s.duration }
+    let step: i64 = if fine { 1 } else { 60 }
+    let target = std.num.clamp(initial + std.f64.round(distance / 6.0).to_i64() * step, 0, 35999)
+    // One division per detent, 90 per turn. Keep phase bounded across turns.
+    s.angle += delta / 6.0
+    s.angle -= 90.0 * std.f64.floor(s.angle / 90.0)
+    s.speed = std.num.clamp(s.speed + delta * 0.014, -2.8, 2.8)
+    s.ripple = std.num.clamp(s.ripple + delta * 0.004, -0.55, 0.55)
+    target
+}
+
+@export("pulp_step")
+pub fn step(mut s: Session, dt: f64, reduce: bool) -> bool {
+    let h = std.num.clamp(dt, 0.0, 0.05) * 0.25
+    for _ in 0..4 {
+        s.speed -= (88.0 * s.slope + 5.2 * s.speed) * h
+        s.slope += h * s.speed
+        s.crest_speed -= (199.0*s.crest + 6.5*s.crest_speed)*h
+        s.crest += s.crest_speed*h
+        s.ripple *= 1.0 - 4.0 * h
+    }
+    s.wake_age += 4.0 * h
+    s.wake_power *= 1.0 - 7.8*h
+    s.wake_vertical *= 1.0 - 7.8*h
+    if reduce || std.f64.abs(s.crest) + std.f64.abs(s.crest_speed)*0.1 + std.f64.abs(s.wake_vertical) + std.f64.abs(s.wake_power) + std.f64.abs(s.speed) + std.f64.abs(s.slope) * 10.0 + std.f64.abs(s.ripple) < 0.006 {
+        s.wake_power = 0.0
+        s.wake_vertical = 0.0
+        s.crest = 0.0
+        s.crest_speed = 0.0
+        s.speed = 0.0
+        s.slope = 0.0
+        s.ripple = 0.0
+        return false
+    }
+    true
+}
+
+test "entry" {
+    assert parse_time("25") == 1500
+    assert parse_time("1:01:01") == 3661
+    assert parse_time("00:60") == 0
+    assert parse_time("0:03") == 3
+}
+
+test "dial settles" {
+    let s = Session {}
+    assert turn(mut s, 1500, 18.0, 18.0, false) == 1680
+    for _ in 0..240 { let _ = step(mut s, 0.016, false) }
+    assert s.slope == 0.0
+}
+
+@export("pulp_sweep")
+pub fn sweep(mut s: Session, x: f64, y: f64, vx: f64, vy: f64, dt: f64) -> bool {
+    let side = x-557.0
+    let level = height(s.fill)-s.slope*side
+    if vx*vx+vy*vy < 1600.0 || y < level-48.0 || y > 869.0 || std.f64.abs(side) > radius(y) || s.fill < 0.035 { return false }
+    let push = std.num.clamp(vx/660.0,-1.0,1.0)
+    let dip = std.num.clamp(vy/620.0,-1.0,1.0)
+    let arm = side/460.0
+    let impulse = std.num.clamp(dt,0.001,0.045)*unit(s.fill*5.0)
+    let blend = unit(impulse*24.0)
+    s.wake_x = if std.f64.abs(s.wake_power)+std.f64.abs(s.wake_vertical)<0.02 { x } else { s.wake_x+(x-s.wake_x)*blend }
+    s.wake_age = 0.0
+    s.wake_power += (push-s.wake_power)*blend
+    s.wake_vertical += (dip-s.wake_vertical)*blend
+    // First mode banks the whole vessel. The next lifts the shoulders or centre.
+    s.speed = std.num.clamp(s.speed+impulse*(push-dip*arm)*19.0,-2.65,2.65)
+    s.crest_speed = std.num.clamp(s.crest_speed+impulse*(dip*(1.0-2.0*arm*arm)+push*arm)*110.0,-14.0,14.0)
+    true
+}
+
+test "pointer wake decays and respects reduced motion" {
+    let s = Session {}
+    assert !sweep(mut s, 550.0, 700.0, 30.0, 0.0, 0.02)
+    assert !sweep(mut s, 550.0, 210.0, 900.0, 0.0, 0.02)
+    assert sweep(mut s, 550.0, 600.0, 900.0, 0.0, 0.02)
+    assert step(mut s, 0.016, false)
+    assert !step(mut s, 0.016, true)
+    assert s.wake_power == 0.0
+}
+
+test "completion refill and repeat" {
+    let s = Session {}
+    assert event(mut s,1,3,0) == 3
+    assert event(mut s,2,0,100) == 3
+    assert event(mut s,0,3100,3100) == 0
+    assert s.phase == 3 && s.fill == 0.0
+    assert event(mut s,0,0,4600) == 0
+    assert s.fill == 0.5
+    assert event(mut s,0,0,6100) == 0
+    assert s.fill == 1.0
+    assert event(mut s,2,0,6200) == 3
+    assert s.phase == 1 && s.green == 0.0
+}
+
+test "sweep direction and rebound" {
+    let s = Session {}
+    for _ in 0..9 {
+        assert sweep(mut s,550.0,580.0,680.0,0.0,0.016)
+        assert step(mut s,0.016,false)
+    }
+    assert s.slope > 0.11
+    for _ in 0..22 { let _ = step(mut s,0.016,false) }
+    assert s.slope < 0.0
+    for _ in 0..250 { let _ = step(mut s,0.016,false) }
+    assert s.slope == 0.0
+    assert sweep(mut s,555.0,580.0,0.0,620.0,0.025)
+    assert step(mut s,0.016,false)
+    assert s.crest > 0.0
+}
+
+test "continuous base wraps without wrapping duration" {
+    let s = Session {}
+    assert turn(mut s,1500,1086.0,1086.0,false) == 12360
+    assert s.angle == 1.0
+    assert turn(mut s,1500,-12.0,-12.0,false) == 1380
+    assert s.angle == 89.0
+    s.phase = 1
+    assert turn(mut s,1500,12.0,12.0,false) == 1500
+    assert s.angle == 89.0
+}
+
+// One brief invitation after a duration edit. Starting a session cancels it.
+@export("pulp_lift")
+pub fn lift(seconds: f64) -> f64 {
+    if seconds <= 0.0 || seconds >= 3.2 { return 0.0 }
+    let enter = unit(seconds/0.31)
+    let leave = unit((3.2-seconds)/0.55)
+    let envelope = enter*enter*(3.0-2.0*enter) * leave*leave*(3.0-2.0*leave)
+    envelope*(4.1+1.2*std.f64.sin(seconds*5.6))
+}
+
+test "stem invitation rests again" {
+    assert lift(0.0) == 0.0
+    assert lift(0.34) > 4.0
+    assert lift(3.2) == 0.0
+}
+
+test "zero cannot start and reset clears waves" {
+    let s = Session {}
+    assert event(mut s,1,0,0) == 0
+    assert event(mut s,2,0,1) == 0
+    assert s.phase == 0 && s.fill == 0.0
+    assert event(mut s,1,60,2) == 60
+    assert event(mut s,2,0,3) == 60
+    s.slope = 0.15
+    assert event(mut s,3,0,500) == 60
+    assert s.phase == 0 && s.slope == 0.0
+}
+
+// rest: 0 focus, 1 short break, 2 long break. The host supplies continuous milliseconds.
+@export("pulp_cycle")
+pub fn cycle(mut s: Session, action: i64, value: i64, now: i64) -> i64 {
+    if action == 3 {
+        s.rest = 0
+        let _ = event(mut s,3,0,now)
+        s.angle = s.focus.to_f64()/60.0
+        return event(mut s,1,s.focus,now)
+    }
+    if s.phase == 1 && now >= s.deadline {
+        let boundary = s.deadline
+        if s.rest == 0 {
+            s.completed = (s.completed+1)%std.num.max(1,s.every)
+            s.rest = if s.completed == 0 { 2 } else { 1 }
+            s.duration = if s.rest == 2 { s.long_break } else { s.short_break }
+            s.deadline = boundary+s.duration*1000
+        }
+        if now >= s.deadline {
+            let next = s.deadline
+            s.rest = 0
+            s.phase = 0
+            let _ = event(mut s,1,s.focus,now)
+            if s.automatic == 1 {
+                let _ = event(mut s,2,0,next)
+                if now >= s.deadline {
+                    // Skip whole unattended cycles in constant time.
+                    let group = (s.focus+s.short_break)*s.every+s.long_break-s.short_break
+                    let skipped = (now-next)/(group*1000)
+                    s.deadline += skipped*group*1000
+                    return cycle(mut s,0,0,now)
+                }
+            }
+        }
+        s.angle = s.duration.to_f64()/60.0
+        let _ = step(mut s,0.0,true)
+        return cycle(mut s,0,0,now)
+    }
+    let result = event(mut s,action,value,now)
+    if s.rest != 0 {
+        s.green = 1.0
+    }
+    if s.phase == 1 || s.phase == 2 {
+        let pour = if s.rest == 0 { 920.0 } else { 3000.0 }
+        let t = unit((s.duration*1000-s.left).to_f64()/std.num.min(pour,s.duration.to_f64()*250.0))
+        s.fill *= t*t*(3.0-2.0*t)
+    }
+    result
+}
+
+@export("pulp_drag")
+pub fn drag(mut s: Session, dx: f64, dy: f64) {
+    let weight = unit(s.fill*6.0)
+    s.speed = std.num.clamp(s.speed-dx*0.039*weight,-2.3,2.3)
+    s.crest_speed = std.num.clamp(s.crest_speed+dy*0.115*weight,-11.0,11.0)
+}
+
+@export("pulp_gain")
+pub fn gain(velocity: f64) -> f64 {
+    let t = unit((std.f64.abs(velocity)-60.0)/670.0)
+    0.28 + 0.94*t*t*(3.0-2.0*t)
+}
+
+test "four sessions and automatic return" {
+    let s = Session {}
+    let now: i64 = 0
+    for i in 1..=4 {
+        assert cycle(mut s,2,0,now) == 1500
+        now += 1500000
+        let seconds: i64 = if i==4 { 900 } else { 300 }
+        assert cycle(mut s,0,0,now) == seconds
+        assert s.phase==1 && s.green==1.0
+        now += seconds*1000
+        assert cycle(mut s,0,0,now)==1500
+        assert s.phase==0
+    }
+    s.automatic=1
+    assert cycle(mut s,2,0,now)==1500
+    assert cycle(mut s,0,0,now+1802000)==1498
+    assert s.phase==1 && s.rest==0
+}
+
+test "glass banks against the drag" {
+    let s = Session {}
+    drag(mut s,30.0,0.0)
+    assert step(mut s,0.02,false)
+    assert s.slope < 0.0
+    assert gain(20.0)<gain(500.0)
+}
+
+test "tap to pour, freeze on pause, reset empty" {
+    let s = Session {}
+    assert cycle(mut s,1,1500,0)==1500 && s.fill==0.0
+    assert cycle(mut s,2,0,10)==1500 && s.fill==0.0
+    assert cycle(mut s,2,0,470)==1500
+    let half = s.fill
+    assert half > 0.49 && half < 0.51
+    assert cycle(mut s,0,0,5100)==1500 && s.fill==half
+    assert cycle(mut s,2,0,6100)==1500
+    assert cycle(mut s,0,0,6640)==1499 && s.fill>0.99
+    assert cycle(mut s,3,0,7000)==1500 && s.fill==0.0
+}
+
+// Capture the first preferred duration crossed, even across a coalesced wheel event.
+@export("pulp_stop")
+pub fn stop_at(current: i64, target: i64, preferred: i64) -> i64 {
+    if current == target { return 0 }
+    let up = target > current
+    let mark = if up { (current/1500+1)*1500 } else { ((current-1)/1500)*1500 }
+    if up && current < preferred && preferred < mark && preferred <= target { return preferred }
+    if !up && current > preferred && preferred > mark && preferred >= target { return preferred }
+    if mark > 0 && ((up && target >= mark) || (!up && target <= mark)) { return mark }
+    0
+}
+
+@export("pulp_tension")
+pub fn tension(push: f64) -> f64 {
+    let t=unit(std.f64.abs(push)/9.0)
+    let sign=if push<0.0 { -1.0 } else { 1.0 }
+    sign*0.72*t*(2.0-t)
+}
+
+test "wheel stops in either direction before skipping a landmark" {
+    assert stop_at(600,4900,2700)==1500
+    assert stop_at(1500,4800,2700)==2700
+    assert stop_at(3600,600,1500)==3000
+    assert stop_at(3000,600,1500)==1500
+    assert stop_at(1500,1440,1500)==0
+    assert tension(0.0)==0.0 && tension(-3.0)<0.0
+}

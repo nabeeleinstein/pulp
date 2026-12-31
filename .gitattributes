@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.blood linguist-language=Blood
+*.png binary
+*.icns binary
+*.wav binary
+*.m4a binary
+*.lzfse binary
