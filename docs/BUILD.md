@@ -40,3 +40,5 @@ macOS asks about notifications when the first session starts. It refuses apps th
 The menu bar shows minutes, then seconds for the last one, because macOS redraws it for every change. Seconds can be turned on in the right-click menu. While the glass is out of sight, Pulp sleeps until the next minute.
 
 Run `./make-dmg.sh` after `./build.sh` to make the drag-to-install disk image. Finder may ask for permission to arrange its window.
+
+The update check reads `tag_name` from the latest GitHub release, so tag releases as `v2.1.0` and keep the version in `Native/Info.plist` the same. Drafts and pre-releases are not announced.

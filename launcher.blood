@@ -108,13 +108,15 @@ extern service Launch {
     @objc("data2") fn seconds(event: Handle) -> i64
 }
 
-fn launcher_start() -> Handle needs { Desktop, Launch, Pulses } {
+fn launcher_start() -> Handle needs { Desktop, Launch, Pulses, News } {
     let cls=Launch.subclass(Launch.base(),c"PulpBloodCommands",0)
     let method=Launch.sel(c"handlePulp:reply:")
     assert Launch.add(cls,method,Launch.handler(),c"v@:@@")==1
     assert Launch.bind_pick(cls,Launch.sel(c"pulpPick:"),Launch.picker(),c"v@:@")==1
     assert Launch.bind_pick(cls,Launch.sel(c"pulpFrame:"),Launch.frame_impl(),c"v@:@")==1
     assert Launch.bind_pick(cls,Launch.sel(c"pulpBeat:"),Pulses.beat_impl(),c"v@:@")==1
+    assert Launch.bind_pick(cls,Launch.sel(c"pulpHour:"),News.hour_impl(),c"v@:@")==1
+    assert News.bind_news(cls,Launch.sel(c"pulpNews:"),News.news_impl(),c"v@:@@")==1
     assert Pulses.bind_answer(cls,Launch.sel(c"pulpAnswer:"),Pulses.answer_impl(),c"v@:@")==1
     assert Pulses.bind_present(cls,Launch.sel(c"userNotificationCenter:willPresentNotification:withCompletionHandler:"),Pulses.present_impl(),c"v@:@@@?")==1
     assert Launch.bind_pick(cls,Launch.sel(c"pulpSpace:"),Launch.space_impl(),c"v@:@")==1
@@ -317,10 +319,15 @@ struct Options {
     pointer:bool
     haptic:bool
     fine:bool
+    // A newer version, or 0.
+    newest:i64
+    brewed:bool
+    checking:bool
 }
 
 fn make_menu(target:Handle,s:Session,options:Options) -> Handle needs { Desktop, Launch } {
     let menu=Desktop.make(Launch.menus())
+    if options.newest>0 { news_row(menu,target,options.newest,options.brewed) }
     option(menu,target,if s.phase==1 {c"Pause"} else if s.phase==2 {c"Resume"} else if s.phase==3 {c"Repeat session"} else {c"Start focus"},9)
     if s.phase==0 || s.phase==3 { option(menu,target,c"Set duration…",10) }
     option(menu,target,c"Focus & breaks…",13)
@@ -362,6 +369,7 @@ fn make_menu(target:Handle,s:Session,options:Options) -> Handle needs { Desktop,
     checked(menu,target,c"Dial haptics",43,options.haptic)
     option(menu,target,c"Test dial click",44)
     checked(menu,target,c"Seconds in menu bar",51,options.fine)
+    checked(menu,target,c"Check for updates",56,options.checking)
     divider(menu)
     option(menu,target,c"Show guide…",27)
     option(menu,target,c"Quit Pulp",17)
@@ -433,7 +441,7 @@ fn custom_station() -> bool needs { Desktop, Launch } {
 // Ask AppKit which rows a person could choose, inside the sound menu too.
 fn check_rows(menu:Handle) needs { Desktop, Launch } {
     Launch.validate(menu)
-    for code in [9i64,13,4,11,12,60,42,43,44,51,27,17] { assert Launch.usable_row(Launch.find_tag(menu,code)) }
+    for code in [9i64,13,4,11,12,60,42,43,44,51,56,27,17] { assert Launch.usable_row(Launch.find_tag(menu,code)) }
     let sound=Launch.child_menu(Launch.find_tag(menu,60))
     Launch.validate(sound)
     for code in [33i64,25,28,29,30,7,21,20,22,31] { assert Launch.usable_row(Launch.find_tag(sound,code)) }

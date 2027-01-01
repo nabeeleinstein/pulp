@@ -1,0 +1,151 @@
+namespace pulp
+
+// Once a day, ask GitHub for the newest version number. Only that number is used:
+// the page that opens is fixed here, never taken from the reply.
+extern service News {
+    @objc_class("NSURLSessionConfiguration") fn plans() -> Handle
+    @objc("ephemeralSessionConfiguration") fn plan(c:Handle) -> Handle
+    @objc("setTimeoutIntervalForRequest:") fn patience(o:Handle,seconds:f64)
+    @objc("setHTTPAdditionalHeaders:") fn headers(o:Handle,d:Handle)
+    @objc_class("NSOperationQueue") fn queues() -> Handle
+    @objc("mainQueue") fn main_queue(c:Handle) -> Handle
+    @objc_class("NSURLSession") fn sessions() -> Handle
+    @objc("sessionWithConfiguration:delegate:delegateQueue:") fn session(c:Handle,plan:Handle,delegate:Option<Handle>,queue:Handle) -> Handle
+    @objc("dataTaskWithURL:completionHandler:") fn task(o:Handle,url:Handle,done:u64) -> Handle
+    @objc("resume") fn resume(o:Handle)
+    @objc("finishTasksAndInvalidate") fn finish(o:Handle)
+    @objc_class("NSJSONSerialization") fn json() -> Handle
+    @objc("JSONObjectWithData:options:error:") fn parse(c:Handle,data:Handle,options:u64,error:u64) -> Option<Handle>
+    @objc_class("NSDictionary") fn maps() -> Handle
+    @objc("isKindOfClass:") fn is_a(o:Handle,c:Handle) -> bool
+    @objc("objectForInfoDictionaryKey:") fn fact(b:Handle,key:Handle) -> Option<Handle>
+    @objc("bundlePath") fn place(b:Handle) -> Handle
+    @objc("stringByResolvingSymlinksInPath") fn resolved(o:Handle) -> Handle
+    @objc_class("NSPasteboard") fn boards() -> Handle
+    @objc("generalPasteboard") fn board(c:Handle) -> Handle
+    @objc("clearContents") fn wipe(o:Handle) -> i64
+    @objc("setString:forType:") fn copy_text(o:Handle,s:Handle,kind:Handle) -> bool
+    @objc("setTolerance:") fn slack(o:Handle,seconds:f64)
+    @c_symbol("pulp_hour") fn hour_impl() -> std.ffi.CFn<fn(Handle,Handle,Handle) -> ()>
+    @c_symbol("pulp_news") fn news_impl() -> std.ffi.CFn<fn(u64,Option<Handle>,Option<Handle>,Option<Handle>) -> ()>
+    fn bind_news(cls:Handle,sel:Handle,imp:std.ffi.CFn<fn(u64,Option<Handle>,Option<Handle>,Option<Handle>) -> ()>,types:std.ffi.CStr) -> u8 = "class_addMethod"
+}
+
+// 2.1.3 becomes 2001003. Anything unexpected is 0, which is never newer.
+fn version_number(text: str) -> i64 {
+    let plain=if text.starts_with("v") { text.replace("v","") } else { text.replace(" ","") }
+    let parts=plain.split(".")
+    if parts.len()<2 || parts.len()>3 { return 0 }
+    let total:i64=0
+    for i in 0..3 {
+        let n:u64=if i<parts.len() { std.num.parse_u64(parts[i]) catch { std.Malformed { .. } => return 0, std.Overflow => return 0 } } else { 0 }
+        if n>999 { return 0 }
+        total=total*1000+n.to_i64()
+    }
+    total
+}
+
+fn version_text(n: i64) -> str {
+    let major=n/1000000
+    let minor=(n/1000)%1000
+    let patch=n%1000
+    if patch==0 { "${major}.${minor}" } else { "${major}.${minor}.${patch}" }
+}
+
+test "version numbers compare in order" {
+    assert version_number("v2.0.0")==2000000 && version_number("2.1")==2001000
+    assert version_number("v2.10.0")>version_number("v2.9.9") && version_number("v3.0.0")>version_number("v2.99.99")
+    for odd in ["","v","2","v2.x.0","2.0.0.1","2.0.0-beta","v2.1000.0","-2.0"] { assert version_number(odd)==0 }
+    assert version_text(2001000)=="2.1" && version_text(2001003)=="2.1.3"
+}
+
+// A day after the last answer, or at once if the clock went backwards.
+fn check_due(last: i64, now: i64) -> bool { now-last>=86400 || now<last }
+
+test "GitHub is asked once a day" {
+    assert check_due(0,1800000000) && check_due(1800000000,1800086400)
+    assert !check_due(1800000000,1800086399) && check_due(1800000000,1700000000)
+}
+
+fn text_number(value:Handle) -> i64 needs { Launch } {
+    let text=Launch.utf8(value).to_str() catch { std.Malformed { .. } => return 0 }
+    version_number(text)
+}
+
+fn this_version() -> i64 needs { Desktop, Launch, News } {
+    if News.fact(Desktop.bundle(Desktop.bundles()),text_object(c"CFBundleShortVersionString")) is .Some(v) { text_number(v) } else { 0 }
+}
+
+// Homebrew replaces its own copy, so those people need its command instead.
+fn from_homebrew() -> bool needs { Desktop, News } {
+    Desktop.contains_colon(News.resolved(News.place(Desktop.bundle(Desktop.bundles()))),text_object(c"/Cellar/"))
+}
+
+fn post_command(code:i64,value:i64) needs { Desktop, Launch } {
+    let message=Launch.command(Desktop.events(),15,xy(0.0,0.0),0,0.0,0,0,1701,code,value)
+    Desktop.post(Desktop.shared(Desktop.application()),message,false)
+}
+
+@c_fn("pulp_hour")
+pub fn hour_passed(_this:Handle,_sel:Handle,_timer:Handle) {
+    provide { Desktop, Launch } { post_command(58,0) }
+}
+
+// The main loop can sleep for hours, so a slow timer asks it whether a check is due.
+fn news_start(listener:Handle) needs { Desktop, Launch, Pulses, News } {
+    let timer=Pulses.timer(Pulses.timers(),3600.0,listener,Launch.sel(c"pulpHour:"),.None,true)
+    News.slack(timer,600.0)
+    Pulses.run_timer(Desktop.main_loop(Desktop.run_loops()),timer,text_object(c"kCFRunLoopDefaultMode"))
+    post_command(58,0)
+}
+
+fn fetch_news(listener:Handle) needs { Desktop, Launch, Pulses, News } {
+    let plan=News.plan(News.plans())
+    News.patience(plan,20.0)
+    let headers=Desktop.make(Desktop.dictionaries())
+    // The usual header would also name the macOS version.
+    Desktop.put(headers,text_object(c"Pulp"),text_object(c"User-Agent"))
+    News.headers(plan,headers)
+    Desktop.release(headers)
+    let session=News.session(News.sessions(),plan,.None,News.main_queue(News.queues()))
+    let address=Desktop.address(Desktop.addresses(),text_object(c"https://api.github.com/repos/nabeeleinstein/pulp/releases/latest"))
+    News.resume(News.task(session,address,plain_block(listener,4,c"pulpNews:")))
+    News.finish(session)
+}
+
+@c_fn("pulp_news")
+pub fn news_arrived(_block:u64,data:Option<Handle>,_reply:Option<Handle>,_error:Option<Handle>) {
+    provide { Desktop, Launch, News } {
+        let found:i64=0
+        if data is .Some(bytes) {
+            if News.parse(News.json(),bytes,0,0) is .Some(root) {
+                if News.is_a(root,News.maps()) {
+                    if Desktop.get(root,text_object(c"tag_name")) is .Some(tag) {
+                        if News.is_a(tag,Desktop.string_class()) { found=text_number(tag) }
+                    }
+                }
+            }
+        }
+        post_command(57,found)
+    }
+}
+
+fn news_row(menu:Handle,target:Handle,newest:i64,brewed:bool) needs { Desktop, Launch } {
+    provide { std.mem.Arena } {
+        let name=version_text(newest)
+        let label=if brewed {"Pulp ${name} is available · Copy “brew upgrade blood-pulp”"} else {"Pulp ${name} is available…"}
+        let title=std.ffi.CStr.from_str(label) catch { std.Malformed { .. } => return }
+        option(menu,target,title,59)
+    }
+    divider(menu)
+}
+
+fn open_news(workspace:Handle,brewed:bool) needs { Desktop, News } {
+    if brewed {
+        let board=News.board(News.boards())
+        let _=News.wipe(board)
+        let _=News.copy_text(board,text_object(c"brew upgrade blood-pulp"),text_object(c"public.utf8-plain-text"))
+    } else {
+        let _=Desktop.open_link(workspace,Desktop.address(Desktop.addresses(),text_object(c"https://github.com/nabeeleinstein/pulp/releases/latest")))
+    }
+}

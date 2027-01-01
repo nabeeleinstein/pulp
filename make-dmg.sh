@@ -9,6 +9,8 @@ work=$(mktemp -d "$PWD/build/dmg.XXXXXX")
 mkdir "$work/files"
 cp -R Pulp.app "$work/files/"
 ln -s /Applications "$work/files/Applications"
+# Blood refuses to build beside a folder that holds this link.
+trap 'rm -f "$work/files/Applications"' EXIT
 hdiutil create -quiet -volname "Pulp $version" -srcfolder "$work/files" -fs HFS+ -format UDRW "$work/draft.dmg"
 # Finder arranges the window. Without permission to control Finder, the image still works.
 mount=$(hdiutil attach -noautoopen "$work/draft.dmg" | sed -n 's|.*\(/Volumes/.*\)|\1|p')

@@ -24,7 +24,7 @@ Pulp isn't notarized by Apple, so macOS blocks it the first time. Open it once, 
 brew install nabeeleinstein/tap/blood-pulp
 ```
 
-Run **`pulp`** to open it. Homebrew gets [Blood](https://github.com/anomalyco/blood) automatically for the build. After your first install, `brew upgrade blood-pulp` keeps it fresh.
+Run **`pulp`** to open it. Homebrew gets [Blood](https://github.com/anomalyco/blood) automatically for the build. After your first install, `brew upgrade blood-pulp` keeps it fresh. To update the download, replace Pulp in Applications with the new one.
 
 ## Features
 
@@ -39,6 +39,8 @@ Run **`pulp`** to open it. Homebrew gets [Blood](https://github.com/anomalyco/bl
 - **Frost the background** behind your work window with Control + Option + F.
 
 Right-click the glass for settings.
+
+Pulp asks GitHub once a day whether there is a newer version, and adds a line to that menu if there is. It sends nothing about you or your sessions. Turn it off with **Check for updates**.
 
 ## Launcher links
 

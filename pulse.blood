@@ -156,21 +156,27 @@ pub fn present(_this:Handle,_sel:Handle,_center:Handle,_note:Handle,done:Handle)
     }
 }
 
-// macOS shows its own question once. Later calls return the saved answer.
-fn ask_to_notify(listener:Handle) needs { Desktop, Launch, Pulses } {
-    // A block with no captures: class, flags, code, and a description of its size.
-    let info=Launch.buffer(Launch.buffers(),16)
+// A block with no captures: class, flags, code, and a description of its size.
+// It is made once and kept with the listener, under this key and the next.
+fn plain_block(listener:Handle,key:u64,name:std.ffi.CStr) -> u64 needs { Launch, Pulses } {
+    if Pulses.attached(listener,key) is .Some(ready) { return Launch.address_of(ready) }
     let block=Launch.buffer(Launch.buffers(),32)
-    Pulses.attach(listener,2,info,1)
-    Pulses.attach(listener,3,block,1)
+    let info=Launch.buffer(Launch.buffers(),16)
+    Pulses.attach(listener,key,block,1)
+    Pulses.attach(listener,key+1,info,1)
     let size:[u64;2]=[0,32]
     let _=Pulses.fill(Launch.address_of(info),size,16)
-    let code=Pulses.method_code(Launch.native_class(listener),Launch.sel(c"pulpAnswer:"))
+    let code=Pulses.method_code(Launch.native_class(listener),Launch.sel(name))
     let parts:[u64;4]=[Pulses.find(0xfffffffffffffffe,c"_NSConcreteGlobalBlock"),0x10000000,code,Launch.address_of(info)]
     let _=Pulses.fill(Launch.address_of(block),parts,32)
+    Launch.address_of(block)
+}
+
+// macOS shows its own question once. Later calls return the saved answer.
+fn ask_to_notify(listener:Handle) needs { Desktop, Launch, Pulses } {
     let center=Pulses.center(Pulses.centers())
     Pulses.delegate(center,listener)
-    Pulses.ask(center,4,Launch.address_of(block))
+    Pulses.ask(center,4,plain_block(listener,2,c"pulpAnswer:"))
 }
 
 // Say what has just ended. A newer note replaces the older one.

@@ -54,7 +54,7 @@ fn bank(mut s: Session, mut w: Water, mut m: Motion, x: f64, y: f64, dt: f64, re
     true
 }
 
-fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art: Art, mut s: Session, probe: bool, buttons_test: bool,direct_settings:bool) needs { Desktop, Launch, Pulses, std.sys.Stdio } {
+fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art: Art, mut s: Session, probe: bool, buttons_test: bool,direct_settings:bool) needs { Desktop, Launch, Pulses, News, std.sys.Stdio } {
     let root=Desktop.parent(view)
     let area=Desktop.tracking_zone(Desktop.alloc(Desktop.zones()),BoxRect {x:0.0,y:0.0,w:250.0,h:274.0},131,root,.None)
     Desktop.track_area(root,area)
@@ -78,6 +78,11 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
     let ripples=preference(c"dry",0)==0
     let haptics=preference(c"noHaptic",0)==0
     let fine=preference(c"barSeconds",0)==1
+    let checking=preference(c"noUpdates",0)==0
+    let current=this_version()
+    let newest=if buttons_test {0} else {preference(c"newest",0)}
+    let brewed=from_homebrew()
+    if !probe && !buttons_test { news_start(listener) }
     let break_label=caption(root,c"",51.0,0.0,148.0,4.0)
     Desktop.style(break_label,rounded(10.0))
     Desktop.hidden(break_label,true)
@@ -180,7 +185,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
         if open_settings { command=13; open_settings=false }
         if show_guide { command=27; show_guide=false }
         let payload:i64=0
-        let prefs=Options { offline:station_failed, shortcut:shortcut, pinned:top, active:armed, frost:frozen, visible:Desktop.visible(win), muted:muted, cues:cues, volume:volume, cue_level:cue_level, source:source, pointer:ripples, haptic:haptics, fine:fine }
+        let prefs=Options { offline:station_failed, shortcut:shortcut, pinned:top, active:armed, frost:frozen, visible:Desktop.visible(win), muted:muted, cues:cues, volume:volume, cue_level:cue_level, source:source, pointer:ripples, haptic:haptics, fine:fine, newest:if checking && newest>current {newest} else {0}, brewed:brewed, checking:checking }
         pulse_write(pulse,Pulse { clock:clock, label:break_label, button:Launch.bar_button(status), finish:finish, player:player, radio:radio, chime:cue_level.to_f64().to_f32()/100.0, cues:cues, fine:fine, notes:!probe && !buttons_test, muted:muted, duration:s.duration, deadline:s.deadline, phase:s.phase, rest:s.rest, focus:s.focus, short_break:s.short_break, long_break:s.long_break, every:s.every, completed:s.completed, automatic:s.automatic, shown:previous })
         if refresh_menu {
             let options=make_menu(listener,s,prefs)
@@ -272,6 +277,12 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
                 assert cue_level==31
                 let menu=make_menu(listener,s,prefs)
                 check_rows(menu)
+                let notice=prefs
+                notice.newest=current+1000
+                let fresh=make_menu(listener,s,notice)
+                Launch.validate(fresh)
+                assert Launch.usable_row(Launch.find_tag(fresh,59)) && Launch.row_index(fresh,Launch.find_tag(fresh,59))==0
+                Desktop.release(fresh)
                 try_menu(menu,38)
                 Desktop.release(menu)
             }
@@ -649,6 +660,18 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
         }
         if command==42 { ripples = !ripples; remember(c"dry",if ripples {0} else {1}) }
         if command==43 { haptics = !haptics; remember(c"noHaptic",if haptics {0} else {1}) }
+        if command==56 {
+            checking = !checking
+            if !buttons_test { remember(c"noUpdates",if checking {0} else {1}) }
+            if checking { command=58 }
+        }
+        if command==58 && checking && !buttons_test && check_due(preference(c"checkedAt",0),millis(0)/1000) { fetch_news(listener) }
+        if command==57 && payload>0 {
+            newest=payload
+            remember(c"newest",newest)
+            remember(c"checkedAt",millis(0)/1000)
+        }
+        if command==59 { open_news(workspace,brewed) }
         if command==51 { fine = !fine; if !buttons_test { remember(c"barSeconds",if fine {1} else {0}) }; previous= -1 }
         if command==44 { Desktop.tap(Desktop.performer(Desktop.taps()),0,1) }
         if command==40 {
@@ -671,7 +694,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
             editing=true
         }
         if editing && Desktop.focused(win) { editor_had_focus=true }
-        if editing && (command==47 || command==48 || command==4 || command==9 || command==38 || command==1 || command>=53 || (editor_had_focus && !Desktop.focused(win))) {
+        if editing && (command==47 || command==48 || command==4 || command==9 || command==38 || command==1 || (command>=53 && command<=55) || (editor_had_focus && !Desktop.focused(win))) {
             let _=Desktop.active_field(win,.None)
             if command==47 {
                 let input=read_duration(field)
