@@ -36,3 +36,7 @@ Pulp 2 uses the same settings and window position. Your session lengths, sound c
 A running session is saved as the time it ends, so it continues after a restart. A paused one keeps the time it had left. Rounds are not run for the time Pulp was closed.
 
 macOS asks about notifications when the first session starts. It refuses apps that run from a temporary folder, so test them from a normal one.
+
+The menu bar shows minutes, then seconds for the last one, because macOS redraws it for every change. Seconds can be turned on in the right-click menu. While the glass is out of sight, Pulp sleeps until the next minute.
+
+Run `./make-dmg.sh` after `./build.sh` to make the drag-to-install disk image. Finder may ask for permission to arrange its window.

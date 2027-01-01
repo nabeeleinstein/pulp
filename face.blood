@@ -216,17 +216,30 @@ fn control(root:Handle,listener:Handle,code:i64,title:std.ffi.CStr,move frame:Bo
     button
 }
 
-fn timer_title(button:Handle,seconds:i64,counting:bool) needs { Desktop, Launch } {
-    if !counting { Launch.button_title(button,text_object(c"")); return }
+// macOS redraws the menu bar item for every change, which costs more than the liquid.
+// Show minutes until the last one, unless seconds are wanted.
+fn bar_text(seconds:i64,fine:bool) -> str {
+    if !fine && seconds>=60 { return " ${(seconds+59)/60}m" }
     let h=seconds/3600
     let m=(seconds/60)%60
     let n=seconds%60
     let a=if m<10 {"0"} else {""}
     let b=if n<10 {"0"} else {""}
+    if h>0 {" ${h}:${a}${m}:${b}${n}"} else {" ${a}${m}:${b}${n}"}
+}
+
+test "the menu bar counts minutes, then seconds" {
+    assert bar_text(1500,false)==" 25m" && bar_text(1499,false)==" 25m" && bar_text(1440,false)==" 24m"
+    assert bar_text(60,false)==" 1m" && bar_text(59,false)==" 00:59"
+    assert bar_text(1499,true)==" 24:59" && bar_text(3661,true)==" 1:01:01"
+}
+
+fn timer_title(button:Handle,seconds:i64,counting:bool,fine:bool) needs { Desktop, Launch } {
     provide { std.mem.Arena } {
-        let label=if h>0 {" ${h}:${a}${m}:${b}${n}"} else {" ${a}${m}:${b}${n}"}
+        let label=if counting {bar_text(seconds,fine)} else {""}
         let value=std.ffi.CStr.from_str(label) catch { std.Malformed { .. } => return }
-        Launch.button_title(button,text_object(value))
+        let title=text_object(value)
+        if !Launch.same(Launch.title_of(button),title) { Launch.button_title(button,title) }
     }
 }
 

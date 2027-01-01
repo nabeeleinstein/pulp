@@ -49,6 +49,7 @@ struct Pulse {
     cues:bool = false
     notes:bool = false
     muted:bool = false
+    fine:bool = false
     duration:i64 = 0
     deadline:i64 = 0
     phase:i64 = 0
@@ -114,7 +115,7 @@ pub fn beat(listener:Handle,_sel:Handle,_timer:Handle) {
                 }
             }
             if shown!=p.shown || s.rest!=p.rest || s.phase!=p.phase {
-                show_time(p.clock,p.label,p.button,s,shown)
+                show_time(p.clock,p.label,p.button,s,shown,p.fine)
                 p.shown=shown
             }
             p.phase=s.phase
@@ -127,12 +128,14 @@ pub fn beat(listener:Handle,_sel:Handle,_timer:Handle) {
     }
 }
 
-fn show_time(clock:Handle,label:Handle,button:Handle,s:Session,shown:i64) needs { Desktop, Launch } {
+fn show_time(clock:Handle,label:Handle,button:Handle,s:Session,shown:i64,fine:bool) needs { Desktop, Launch } {
     digits(clock,shown)
-    timer_title(button,shown,s.phase==1 || s.phase==2)
+    timer_title(button,shown,s.phase==1 || s.phase==2,fine)
+    let kind=text_object(if s.rest==2 {c"Long break"} else if s.rest==1 {c"Short break"} else {c"Focus"})
+    if Launch.tip_of(button) is .Some(now) { if Launch.same(now,kind) { return } }
     Desktop.hidden(label,s.rest==0)
     break_text(label,s.rest)
-    Launch.tip(button,text_object(if s.rest==2 {c"Long break"} else if s.rest==1 {c"Short break"} else {c"Focus"}))
+    Launch.tip(button,kind)
 }
 
 // macOS answers the permission question on another thread. Nothing waits for it.

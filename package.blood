@@ -9,7 +9,7 @@ Package {
             "notificationCenter","addObserver:selector:name:object:","removeObserver:","pulp_space","pulp_cursors",
             "NSCursor","openHandCursor","resizeLeftRightCursor","pointingHandCursor","addCursorRect:cursor:",
             "NSMenuItem","separatorItem","addItem:","setKeyEquivalent:",
-            "class",
+            "class","title","toolTip","isEqualToString:","NSNotificationCenter","defaultCenter",
             "objc_setAssociatedObject","objc_getAssociatedObject","class_getMethodImplementation","dlsym","numberWithUnsignedLongLong:","unsignedLongLongValue","NSTimer","timerWithTimeInterval:target:selector:userInfo:repeats:","addTimer:forMode:","pulp_beat","pulp_answer","pulp_present","NSMethodSignature","signatureWithObjCTypes:","NSInvocation","invocationWithMethodSignature:","setArgument:atIndex:","invokeWithTarget:","setDelegate:","UNUserNotificationCenter","currentNotificationCenter","requestAuthorizationWithOptions:completionHandler:","UNMutableNotificationContent","setBody:","UNNotificationRequest","requestWithIdentifier:content:trigger:","addNotificationRequest:withCompletionHandler:",
             "performSelector:withObject:afterDelay:inModes:",
             "containsString:",

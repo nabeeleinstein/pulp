@@ -12,7 +12,13 @@ Written entirely in [Blood](https://github.com/anomalyco/blood), from the liquid
 
 ## Install
 
-Apple Silicon · macOS 15+ · [Homebrew](https://brew.sh)
+Apple Silicon · macOS 15+
+
+**Download:** get the DMG from the [latest release](https://github.com/nabeeleinstein/pulp/releases/latest), open it and drag Pulp to Applications.
+
+Pulp isn't notarized by Apple, so macOS blocks it the first time. Open it once, then go to **System Settings → Privacy & Security**, scroll down and choose **Open Anyway**.
+
+**Or use [Homebrew](https://brew.sh)**, which builds it on your Mac:
 
 ```sh
 brew install nabeeleinstein/tap/blood-pulp

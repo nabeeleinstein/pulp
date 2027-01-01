@@ -53,6 +53,11 @@ extern service Launch {
     @c_symbol("pulp_key") fn key_impl() -> std.ffi.CFn<fn(Handle,Handle) -> u8>
     fn attach_key(cls:Handle,sel:Handle,imp:std.ffi.CFn<fn(Handle,Handle) -> u8>,types:std.ffi.CStr) -> u8 = "class_addMethod"
     @objc("setToolTip:") fn tip(o:Handle,t:Handle)
+    @objc("title") fn title_of(o:Handle) -> Handle
+    @objc("toolTip") fn tip_of(o:Handle) -> Option<Handle>
+    @objc("isEqualToString:") fn same(o:Handle,other:Handle) -> bool
+    @objc_class("NSNotificationCenter") fn boards() -> Handle
+    @objc("defaultCenter") fn board(c:Handle) -> Handle
     @objc("setTitle:") fn button_title(o:Handle,t:Handle)
     @objc("setTitle:") fn menu_title(o:Handle,t:Handle)
     @objc("setStringValue:") fn input_text(o:Handle,t:Handle)
@@ -117,6 +122,9 @@ fn launcher_start() -> Handle needs { Desktop, Launch, Pulses } {
     let listener=Desktop.make(cls)
     let notices=Desktop.notices(Desktop.space(Desktop.spaces()))
     Desktop.observe(notices,listener,Launch.sel(c"pulpSpace:"),text_object(c"NSWorkspaceActiveSpaceDidChangeNotification"),.None)
+    // The loop may sleep for a minute. Wake it when the Mac wakes or the window comes into view.
+    Desktop.observe(notices,listener,Launch.sel(c"pulpFrame:"),text_object(c"NSWorkspaceDidWakeNotification"),.None)
+    Desktop.observe(Launch.board(Launch.boards()),listener,Launch.sel(c"pulpFrame:"),text_object(c"NSWindowDidChangeOcclusionStateNotification"),.None)
     Launch.bind(Launch.manager(Launch.managers()),listener,method,0x4755524c,0x4755524c)
     listener
 }
@@ -124,6 +132,7 @@ fn launcher_start() -> Handle needs { Desktop, Launch, Pulses } {
 fn launcher_end(listener: Handle) needs { Desktop, Launch } {
     Launch.unbind(Launch.manager(Launch.managers()),0x4755524c,0x4755524c)
     Desktop.unobserve(Desktop.notices(Desktop.space(Desktop.spaces())),listener)
+    Desktop.unobserve(Launch.board(Launch.boards()),listener)
     Desktop.release(listener)
 }
 
@@ -307,6 +316,7 @@ struct Options {
     source:i64
     pointer:bool
     haptic:bool
+    fine:bool
 }
 
 fn make_menu(target:Handle,s:Session,options:Options) -> Handle needs { Desktop, Launch } {
@@ -351,6 +361,7 @@ fn make_menu(target:Handle,s:Session,options:Options) -> Handle needs { Desktop,
     checked(menu,target,c"Pointer ripples",42,options.pointer)
     checked(menu,target,c"Dial haptics",43,options.haptic)
     option(menu,target,c"Test dial click",44)
+    checked(menu,target,c"Seconds in menu bar",51,options.fine)
     divider(menu)
     option(menu,target,c"Show guide…",27)
     option(menu,target,c"Quit Pulp",17)
@@ -422,7 +433,7 @@ fn custom_station() -> bool needs { Desktop, Launch } {
 // Ask AppKit which rows a person could choose, inside the sound menu too.
 fn check_rows(menu:Handle) needs { Desktop, Launch } {
     Launch.validate(menu)
-    for code in [9i64,13,4,11,12,60,42,43,44,27,17] { assert Launch.usable_row(Launch.find_tag(menu,code)) }
+    for code in [9i64,13,4,11,12,60,42,43,44,51,27,17] { assert Launch.usable_row(Launch.find_tag(menu,code)) }
     let sound=Launch.child_menu(Launch.find_tag(menu,60))
     Launch.validate(sound)
     for code in [33i64,25,28,29,30,7,21,20,22,31] { assert Launch.usable_row(Launch.find_tag(sound,code)) }
