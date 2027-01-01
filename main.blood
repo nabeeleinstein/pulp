@@ -2,6 +2,7 @@ namespace pulp
 
 @repr(C)
 pub struct Session {
+    pub stem_offset:f64 = 0.0
     pub rising: bool = false
     pub duration: i64 = 1500
     pub left: i64 = 1500000

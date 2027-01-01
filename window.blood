@@ -14,6 +14,51 @@ struct BoxRect {
 }
 
 extern service Desktop {
+    @objc("containsString:") fn contains_colon(s:Handle,p:Handle) -> bool
+    @objc_class("NSGraphicsContext") fn graphics() -> Handle
+    @objc("saveGraphicsState") fn push_state(c:Handle)
+    @objc("restoreGraphicsState") fn pop_state(c:Handle)
+    @objc("appendBezierPath:") fn append_shape(o:Handle,p:Handle)
+    @objc("setWindingRule:") fn even_odd(o:Handle,n:i64)
+    @objc("fill") fn fill_shape(o:Handle)
+    @objc("setFill") fn paint_color(o:Handle)
+    @objc("bezierPathWithOvalInRect:") fn oval_path(c:Handle,move r:BoxRect) -> Handle
+    @objc("bezierPathWithRect:") fn rect_path(c:Handle,move r:BoxRect) -> Handle
+    @objc("makeFirstResponder:") fn active_field(o:Handle,v:Option<Handle>) -> bool
+    @objc("selectText:") fn select_all(o:Handle,s:Option<Handle>)
+    @objc("isKeyWindow") fn focused(o:Handle) -> bool
+    @objc("setBezelStyle:") fn border_style(o:Handle,n:u64)
+    @objc("setFrameUsingName:") fn restore_position(o:Handle,name:Handle) -> bool
+    @objc("occlusionState") fn occlusion(o:Handle) -> u64
+    @objc("currentItem") fn current_station(o:Handle) -> Option<Handle>
+    @objc("status") fn ready_state(o:Handle) -> i64
+    @objc("openURL:") fn open_link(o:Handle,url:Handle) -> bool
+    @objc("contentView") fn parent_of_content(o:Handle) -> Handle
+    @objc("setMovableByWindowBackground:") fn movable_bg(o:Handle,enabled:bool)
+    @objc_class("NSAppearance") fn appearances() -> Handle
+    @objc("appearanceNamed:") fn appearance_name(o:Handle,n:Handle) -> Handle
+    @objc("setAppearance:") fn appearance(o:Handle,a:Handle)
+    @objc("setFrameAutosaveName:") fn autosave(o:Handle,t:Handle) -> bool
+    @objc("setImagePosition:") fn leading(o:Handle,v:i64)
+    @objc("setToolTip:") fn hint_view(o:Handle,t:Handle)
+    @objc("setDoubleValue:") fn set_slider(o:Handle,n:f64)
+    @objc("sendAction:to:") fn send_action(o:Handle,sel:Handle,target:Handle) -> bool
+    @objc_class("NSButton") fn buttons_class() -> Handle
+    @objc("buttonWithTitle:target:action:") fn make_button(c:Handle,t:Handle,o:Handle,a:Handle) -> Handle
+    @objc("setBordered:") fn border(o:Handle,b:bool)
+    @objc("performClick:") fn press(o:Handle,s:Option<Handle>)
+    @objc("hitTest:") fn hit_view(o:Handle,move p:XY) -> Option<Handle>
+    @objc("tag") fn identifier(o:Handle) -> i64
+    @objc("setMeteringEnabled:") fn meter(o:Handle,v:bool)
+    @objc("updateMeters") fn sample(o:Handle)
+    @objc("peakPowerForChannel:") fn peak(o:Handle,n:u64) -> f32
+    @objc("volume") fn gain(o:Handle) -> f32
+    @objc("setState:") fn checkmark(o:Handle,n:i64)
+    @objc_class("NSSlider") fn sliders() -> Handle
+    @objc("sliderWithValue:minValue:maxValue:target:action:") fn slider(c:Handle,v:f64,a:f64,b:f64,t:Handle,selector:Handle) -> Handle
+    @objc("setView:") fn custom_view(o:Handle,v:Handle)
+    @objc("intValue") fn slider_value(o:Handle) -> i32
+    @objc("setAccessibilityLabel:") fn accessible(o:Handle,label:Handle)
     @objc("stringForKey:") fn saved_text(o:Handle,k:Handle) -> Option<Handle>
     @objc("setObject:forKey:") fn save_text(o:Handle,v:Handle,k:Handle)
     @objc("removeObjectForKey:") fn forget(o:Handle,k:Handle)
@@ -224,7 +269,15 @@ pub fn main() -> u8 {
         Desktop.opaque(win,false)
         Desktop.background(win,Desktop.clear(Desktop.color()))
         Desktop.shadow(win,false)
-        Desktop.center(win)
+        if probe || buttons_test { Desktop.center(win) } else {
+            let safe=Desktop.usable(Desktop.screen(Desktop.screens()))
+            Desktop.position_window(win,xy(safe.x+safe.w-274.0,safe.y+safe.h-296.0))
+        }
+        if !probe && !buttons_test {
+            let key=text_object(c"PulpBloodPosition")
+            let _=Desktop.restore_position(win,key)
+            let _=Desktop.autosave(win,key)
+        }
         Desktop.level(win,3)
         Desktop.tracking(win,true)
         Desktop.spaces_mode(win,257)
@@ -246,7 +299,7 @@ pub fn main() -> u8 {
         assert Desktop.visible(win) && !Desktop.is_opaque(win)
         let number=Desktop.number(win)
         std.sys.Stdio.eprintln("Pulp Blood window $number")
-        liquid_loop(app,win,listener,view,path,mut s,src.view_of(),mut out.view_of_mut(),probe,buttons_test)
+        liquid_loop(app,win,listener,view,path,mut s,src.view_of(),mut out.view_of_mut(),probe,buttons_test,args.len()>0 && args[0]=="--settings")
         launcher_end(listener)
         Desktop.hide(win,.None)
         Desktop.release(view)

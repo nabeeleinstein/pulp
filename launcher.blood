@@ -3,6 +3,50 @@ namespace pulp
 // AppKit's Get URL Apple event. Receive it in Blood and queue a numeric command
 // on this app's main event loop. The callback never holds a pointer to a Session.
 extern service Launch {
+    @objc_class("NSMenuItem") fn menu_items() -> Handle
+    @objc("separatorItem") fn separator(o:Handle) -> Handle
+    @objc("addItem:") fn append_row(o:Handle,item:Handle)
+    @objc("setKeyEquivalent:") fn equivalent(o:Handle,k:Handle)
+    @objc("class") fn native_class(o:Handle) -> Handle
+    @objc("windowNumber") fn qa_number(o:Handle) -> i64
+    @objc("performSelector:withObject:afterDelay:inModes:") fn queue_click(o:Handle,sel:Handle,arg:Option<Handle>,delay:f64,modes:Handle)
+    @objc_class("NSStackView") fn stacks() -> Handle
+    @objc("setOrientation:") fn direction(o:Handle,n:i64)
+    @objc("setSpacing:") fn spacing(o:Handle,gap:f64)
+    @objc("addArrangedSubview:") fn arrange(o:Handle,child:Handle)
+    @objc("widthAnchor") fn width_anchor(o:Handle) -> Handle
+    @objc("constraintEqualToConstant:") fn constant_width(c:Handle,w:f64) -> Handle
+    @objc("setActive:") fn enable_width(o:Handle,enabled:bool)
+    @objc("textFieldWithString:") fn entry(o:Handle,s:Handle) -> Handle
+    @objc("checkboxWithTitle:target:action:") fn box(c:Handle,t:Handle,owner:Option<Handle>,action:u64) -> Handle
+    @objc("state") fn tick(o:Handle) -> i64
+    @objc("setInformativeText:") fn description_text(o:Handle,t:Handle)
+    @objc("setNextKeyView:") fn next_input(o:Handle,v:Handle)
+    @objc("setLineWidth:") fn pen_size(o:Handle,n:f64)
+    @objc("setLineCapStyle:") fn cap(o:Handle,n:i64)
+    @objc("setStroke") fn stroke_ink(o:Handle)
+    @objc("stroke") fn stroke_path(o:Handle)
+    @objc("setBorderWidth:") fn rim(o:Handle,v:f64)
+    @objc("setBorderColor:") fn rim_color(o:Handle,c:Handle)
+    @objc("setAttributedTitle:") fn rich_title(o:Handle,t:Handle)
+    @objc("drawAtPoint:withAttributes:") fn draw_text(o:Handle,move pt:XY,a:Handle)
+    @objc("sizeWithAttributes:") fn text_size(o:Handle,a:Handle) -> Extent
+    @objc_class("NSMutableData") fn buffers() -> Handle
+    @objc("dataWithLength:") fn buffer(c:Handle,n:u64) -> Handle
+    @objc("mutableBytes") fn address_of(o:Handle) -> u64
+    @objc("bytes") fn raw_bytes(o:Handle) -> u64
+    @objc("getBytes:length:") fn fetch(o:Handle, @ptr mut dst:[u8],n:u64)
+    fn event_target() -> u64 = "GetApplicationEventTarget"
+    fn register_hot(key:u32,flags:u32,identifier:u64,target:u64,options:u32,out:u64) -> i32 = "RegisterEventHotKey"
+    @c_symbol("pulp_frost") fn frost_impl() -> std.ffi.CFn<fn(u64,u64,u64) -> i32>
+    fn watch(target:u64,callback:std.ffi.CFn<fn(u64,u64,u64) -> i32>,n:u32,types:u64,ctx:u64,out:u64) -> i32 = "InstallEventHandler"
+    fn param(e:u64,name:u32,kind:u32,actual:u64,size:u32,used:u64,p:u64) -> i32 = "GetEventParameter"
+    fn copy_value(dst:u64, @ptr src:[u8],n:u64) -> u64 = "memcpy"
+    @objc("itemWithTag:") fn find_tag(o:Handle,n:i64) -> Handle
+    @objc("view") fn widget(o:Handle) -> Handle
+    @objc("indexOfItem:") fn row_index(o:Handle,item:Handle) -> i64
+    @objc("submenu") fn child_menu(o:Handle) -> Handle
+    @objc("setSubmenu:") fn nested(row:Handle,menu:Handle)
     @objc_class("NSPanel") fn panels() -> Handle
     @c_symbol("pulp_key") fn key_impl() -> std.ffi.CFn<fn(Handle,Handle) -> u8>
     fn attach_key(cls:Handle,sel:Handle,imp:std.ffi.CFn<fn(Handle,Handle) -> u8>,types:std.ffi.CStr) -> u8 = "class_addMethod"
@@ -109,8 +153,9 @@ test "only explicit timer URLs are accepted" {
 pub fn pick(_obj:Handle,_sel:Handle,item:Handle) {
     provide { Desktop, Launch } {
         let code=Launch.choice(item)
-        let message=Launch.command(Desktop.events(),15,xy(0.0,0.0),0,0.0,0,0,1701,code,0)
-        Desktop.post(Desktop.shared(Desktop.application()),message,false)
+        let payload=if code==40 || code==41 { Desktop.slider_value(item).to_i64() } else {0}
+        let message=Launch.command(Desktop.events(),15,xy(0.0,0.0),0,0.0,0,0,1701,code,payload)
+        Desktop.post(Desktop.shared(Desktop.application()),message,true)
     }
 }
 
@@ -118,80 +163,108 @@ fn option(menu:Handle,target:Handle,title:std.ffi.CStr,code:i64) needs { Desktop
     let item=Launch.item(menu,text_object(title),Launch.sel(c"pulpPick:"),text_object(c""))
     Launch.mark(item,code)
     Launch.target(item,target)
+    if code==4 { Launch.equivalent(item,text_object(c"r")) }
+    if code==17 { Launch.equivalent(item,text_object(c"q")) }
+    if code==38 { Launch.equivalent(item,text_object(c"w")) }
 }
 
-fn make_menu(target:Handle,s:Session,top:bool,noise:bool,frost:bool) -> Handle needs { Desktop, Launch } {
+fn checked(menu:Handle,target:Handle,title:std.ffi.CStr,code:i64,on:bool) needs { Desktop, Launch } {
+    let row=Launch.item(menu,text_object(title),Launch.sel(c"pulpPick:"),text_object(c""))
+    Launch.mark(row,code)
+    Launch.target(row,target)
+    Desktop.checkmark(row,if on {1} else {0})
+}
+
+fn level_row(menu:Handle,target:Handle,title:std.ffi.CStr,code:i64,level:i64) needs { Desktop, Launch } {
+    let row=Launch.item(menu,text_object(title),Launch.sel(c"pulpPick:"),text_object(c""))
+    Launch.mark(row,code)
+    let slider=Desktop.slider(Desktop.sliders(),level.to_f64(),0.0,100.0,target,Launch.sel(c"pulpPick:"))
+    Launch.mark(slider,code)
+    Desktop.accessible(slider,text_object(title))
+    Desktop.layout(slider,BoxRect {x:0.0,y:0.0,w:208.0,h:28.0})
+    Desktop.custom_view(row,slider)
+}
+
+@derive(Copy)
+struct Options {
+    offline:bool
+    pinned:bool
+    shortcut:bool
+    active:bool
+    frost:bool
+    visible:bool
+    muted:bool
+    cues:bool
+    volume:i64
+    cue_level:i64
+    source:i64
+    pointer:bool
+    haptic:bool
+}
+
+fn make_menu(target:Handle,s:Session,options:Options) -> Handle needs { Desktop, Launch } {
     let menu=Desktop.make(Launch.menus())
-    option(menu,target,if s.phase==1 {c"Pause"} else if s.phase==2 {c"Resume"} else {c"Start"},9)
+    option(menu,target,if s.phase==1 {c"Pause"} else if s.phase==2 {c"Resume"} else if s.phase==3 {c"Repeat session"} else {c"Start focus"},9)
+    if s.phase==0 || s.phase==3 { option(menu,target,c"Set duration…",10) }
+    option(menu,target,c"Focus & breaks…",13)
     option(menu,target,c"Reset",4)
-    option(menu,target,c"Set time…",10)
-    option(menu,target,if top {c"Unpin"} else {c"Keep on top"},11)
-    option(menu,target,if frost {c"Clear frost"} else {c"Frost desktop"},12)
-    option(menu,target,if noise {c"Turn sound off"} else {c"Turn sound on"},if noise {7} else {6})
-    option(menu,target,c"Focus duration…",13)
-    option(menu,target,c"Short break…",14)
-    option(menu,target,c"Long break…",15)
-    option(menu,target,c"Break frequency…",26)
+    divider(menu)
+    option(menu,target,if options.visible {c"Hide timer"} else {c"Show timer"},if options.visible {38} else {5})
+    checked(menu,target,c"Keep on top",11,options.pinned)
+    option(menu,target,if options.frost {c"Clear frost"} else if options.shortcut {c"Frost behind front window    ⌃⌥F"} else {c"Frost behind front window"},12)
+    let sound=Desktop.make(Launch.menus())
+    checked(sound,target,c"Mute",33,options.muted)
+    checked(sound,target,c"Timer sounds",25,options.cues)
+    option(sound,target,c"Background volume",0)
+    level_row(sound,target,c"Volume",40,options.volume)
+    divider(sound)
+    option(sound,target,c"Preview start",28)
+    option(sound,target,c"Preview pause",29)
+    option(sound,target,c"Preview finish",30)
+    option(sound,target,c"Chime volume",0)
+    level_row(sound,target,c"Cue level",41,options.cue_level)
+    divider(sound)
+    option(sound,target,c"During focus",0)
+    let chosen=if options.active {options.source} else {0}
+    let custom=Desktop.saved_text(Desktop.defaults(Desktop.preferences()),text_object(c"station")) is .Some(_)
+    checked(sound,target,c"Off",7,chosen==0)
+    checked(sound,target,if custom {c"Custom radio"} else {c"Lofi Beats"},21,chosen==3)
+    checked(sound,target,c"White noise",20,chosen==2)
+    checked(sound,target,c"Brown noise",22,chosen==1)
+    if s.phase!=1 || s.rest!=0 {
+        divider(sound)
+        option(sound,target,c"Preview white noise",36)
+        option(sound,target,c"Preview brown noise",8)
+    }
+    if options.offline { option(sound,target,c"Station unavailable · Toggle to retry",21) }
+    if custom { option(sound,target,c"Use Lofi Beats instead",32) }
+    option(sound,target,c"Custom station…",31)
+    if !custom { option(sound,target,c"Lofi Beats on laut.fm ↗",49) }
+    submenu(menu,sound,c"Sound & radio",60)
+    checked(menu,target,c"Pointer ripples",42,options.pointer)
+    checked(menu,target,c"Dial haptics",43,options.haptic)
+    option(menu,target,c"Test dial click",44)
+    divider(menu)
     option(menu,target,c"Show guide…",27)
-    option(menu,target,if s.automatic==0 {c"Auto-start focus"} else {c"Wait for stem tap"},16)
-    option(menu,target,c"Chimes louder",34)
-    option(menu,target,c"Chimes quieter",35)
-    option(menu,target,c"Test start",28)
-    option(menu,target,c"Test pause",29)
-    option(menu,target,c"Test finish",30)
-    option(menu,target,c"White noise",20)
-    option(menu,target,c"Lo-fi radio",21)
-    option(menu,target,c"Brown noise",22)
-    option(menu,target,c"Custom station…",31)
-    option(menu,target,c"Use default station",32)
-    option(menu,target,c"Mute or restore",33)
-    option(menu,target,c"Volume +",23)
-    option(menu,target,c"Volume −",24)
-    option(menu,target,c"Toggle timer sounds",25)
-    option(menu,target,c"Quit Pulp Blood",17)
-    option(menu,target,c"Show timer",5)
+    option(menu,target,c"Quit Pulp",17)
     menu
 }
 
-fn settings(root:Handle,target:Handle,s:Session,top:bool,noise:bool,frost:bool,testing:bool) needs { Desktop, Launch } {
-    let menu=make_menu(target,s,top,noise,frost)
+fn submenu(menu:Handle,child:Handle,title:std.ffi.CStr,code:i64) needs { Desktop, Launch } {
+    let row=Launch.item(menu,text_object(title),Launch.sel(c"pulpPick:"),text_object(c""))
+    Launch.mark(row,code)
+    Launch.nested(row,child)
+    Desktop.release(child)
+}
+fn settings(root:Handle,target:Handle,s:Session,options:Options,testing:bool) needs { Desktop, Launch } {
+    let menu=make_menu(target,s,options)
     if testing { Launch.perform(menu,0) } else {
     let _=Launch.popup(menu,.None,xy(210.0,42.0),root)
     }
     Desktop.release(menu)
 }
 
-fn edit_seconds(code:i64) -> i64 needs { Desktop, Launch } {
-    let dialog=Desktop.make(Launch.alerts())
-    let prompt=if code==26 {c"Sessions before a long break (1–12)"} else if code==13 {c"Focus duration"} else if code==14 {c"Short break"} else if code==15 {c"Long break"} else {c"Set time"}
-    Launch.title(dialog,text_object(prompt))
-    Desktop.activate(Desktop.shared(Desktop.application()),true)
-    let field=Desktop.init_view(Desktop.alloc(Desktop.fields()),BoxRect {x:0.0,y:0.0,w:225.0,h:28.0})
-    if code==26 { Desktop.hint(field,text_object(c"1–12")) }
-    if code!=26 { Desktop.hint(field,text_object(c"Minutes or MM:SS")) }
-    Launch.accessory(dialog,field)
-    Desktop.responder(Desktop.dialog_window(dialog),field)
-    let _=Launch.button(dialog,text_object(c"Set"))
-    let _=Launch.button(dialog,text_object(c"Cancel"))
-    let result:i64=0
-    if Launch.modal(dialog)==1000 {
-        let input=Launch.utf8(Launch.string_value(field)).to_str() catch { std.Malformed { .. } => return 0 }
-        result=parse_time(input)
-    }
-    Desktop.release(field)
-    Desktop.release(dialog)
-    result
-}
 
-fn guide() needs { Desktop, Launch } {
-    let dialog=Desktop.make(Launch.alerts())
-    Launch.title(dialog,text_object(c"Using Pulp"))
-    let field=Desktop.label(Desktop.fields(),text_object(c"Tap the stem to start or pause.\nScroll or drag the ring to set minutes.\nHold Shift while dragging for seconds.\nClick the time to type a duration.\nDrag the glass to move it.\nHover near a corner for controls.\nRight-click for settings. Esc clears frost."))
-    Launch.accessory(dialog,field)
-    let _=Launch.button(dialog,text_object(c"Done"))
-    let _=Launch.modal(dialog)
-    Desktop.release(dialog)
-}
 
 // Borderless panels need an explicit opt-in to receive key events.
 @c_fn("pulp_key")
@@ -228,4 +301,171 @@ fn custom_station() -> bool needs { Desktop, Launch } {
     Desktop.release(field)
     Desktop.release(dialog)
     accepted
+}
+
+// Drive the same NSSlider and menu item targets from the application test.
+fn try_level(menu:Handle,listener:Handle,code:i64,percent:f64) needs { Desktop, Launch } {
+    let row=Launch.find_tag(menu,code)
+    let slider=Launch.widget(row)
+    Desktop.set_slider(slider,percent)
+    assert Desktop.send_action(slider,Launch.sel(c"pulpPick:"),listener)
+}
+
+fn try_menu(menu:Handle,code:i64) needs { Desktop, Launch } {
+    let row=Launch.find_tag(menu,code)
+    let index=Launch.row_index(menu,row)
+    assert index>=0
+    Launch.perform(menu,index)
+}
+
+// EventTypeSpec and EventHotKeyID each contain two 32-bit values on macOS.
+// Only a successful registration should advertise the global shortcut.
+fn install_frost_key() -> bool needs { Desktop, Launch } {
+    let target=Launch.event_target()
+    let result=Launch.buffer(Launch.buffers(),8)
+    let id:u64=0x0000000150756c70
+    let spec=Launch.buffer(Launch.buffers(),8)
+    let spec_bytes:[u8;8]=[98,121,101,107,5,0,0,0]
+    let _=Launch.copy_value(Launch.address_of(spec),spec_bytes,8)
+    if Launch.watch(target,Launch.frost_impl(),1,Launch.raw_bytes(spec),0,0)!=0 { return false }
+    Launch.register_hot(3,6144,id,target,0,Launch.address_of(result))==0
+}
+
+@c_fn("pulp_frost")
+pub fn frost_trigger(_next:u64,event:u64,_payload:u64) -> i32 {
+    provide { Launch, Desktop } {
+        let data=Launch.buffer(Launch.buffers(),8)
+        if Launch.param(event,0x2d2d2d2d,0x686b6964,0,8,0,Launch.address_of(data))!=0 { return -9874 }
+        let id:[u8;8]=[0;8]
+        Launch.fetch(data,mut id,8)
+        if id[0]!=112 || id[1]!=108 || id[2]!=117 || id[3]!=80 || id[4]!=1 { return -9874 }
+        let message=Launch.command(Desktop.events(),15,xy(0.0,0.0),0,0.0,0,0,1701,12,0)
+        Desktop.post(Desktop.shared(Desktop.application()),message,false)
+        0
+    }
+}
+
+@derive(Copy)
+struct ScheduleForm {
+    alert:Handle
+    focus:Handle
+    short:Handle
+    long:Handle
+    count:Handle
+    auto:Handle
+    save:Handle
+    cancel:Handle
+}
+
+fn schedule_row(form:Handle,name:std.ffi.CStr,number:i64,frequency:bool) -> Handle needs { Desktop, Launch } {
+    let row=Desktop.make(Launch.stacks())
+    Launch.direction(row,0)
+    let label=Desktop.label(Desktop.fields(),text_object(name))
+    let field=Launch.entry(Desktop.fields(),text_object(c""))
+    Desktop.accessible(field,text_object(name))
+    let font=Desktop.system_font(Desktop.fonts(),16.0,0.23)
+    if Desktop.design(Desktop.descriptor(font),text_object(c"NSFontDescriptorSystemDesignRounded")) is .Some(desc) {
+        Desktop.style(field,Desktop.designed(Desktop.fonts(),desc,16.0))
+    } else { Desktop.style(field,font) }
+    provide { std.mem.Arena } {
+        let m=(number/60)%60
+        let h=number/3600
+        let secs=number%60
+        let a=if m<10 {"0"} else {""}
+        let b=if secs<10 {"0"} else {""}
+        let display=if frequency {"$number"} else if h>0 {"${h}:${a}${m}:${b}${secs}"} else {"${a}${m}:${b}${secs}"}
+        let formatted=std.ffi.CStr.from_str(display) catch { std.Malformed { .. } => return field }
+        Desktop.write(field,text_object(formatted))
+    }
+    Launch.enable_width(Launch.constant_width(Launch.width_anchor(field),110.0),true)
+    Launch.enable_width(Launch.constant_width(Launch.width_anchor(label),144.0),true)
+    Launch.arrange(row,label)
+    Launch.arrange(row,field)
+    Launch.arrange(form,row)
+    Desktop.release(row)
+    field
+}
+
+fn schedule_form(s:Session) -> ScheduleForm needs { Desktop, Launch } {
+    let alert=Desktop.make(Launch.alerts())
+    Launch.title(alert,text_object(c"Focus & breaks"))
+    Launch.description_text(alert,text_object(c"Enter minutes or m:ss. Changes apply to the next session."))
+    let stack=Desktop.make(Launch.stacks())
+    Launch.direction(stack,1)
+    Launch.spacing(stack,10.0)
+    let focus=schedule_row(stack,c"Focus",s.focus,false)
+    let short=schedule_row(stack,c"Short break",s.short_break,false)
+    let long=schedule_row(stack,c"Long break",s.long_break,false)
+    let count=schedule_row(stack,c"Long break every",s.every,true)
+    let auto=Launch.box(Desktop.buttons_class(),text_object(c"Auto-start next focus after breaks"),.None,0)
+    Desktop.state(auto,s.automatic)
+    Launch.arrange(stack,auto)
+    Desktop.layout(stack,BoxRect {x:0.0,y:0.0,w:290.0,h:180.0})
+    Launch.accessory(alert,stack)
+    Desktop.release(stack)
+    let save=Launch.button(alert,text_object(c"Save"))
+    let cancel=Launch.button(alert,text_object(c"Cancel"))
+    Desktop.responder(Desktop.dialog_window(alert),focus)
+    Launch.next_input(focus,short)
+    Launch.next_input(short,long)
+    Launch.next_input(long,count)
+    Launch.next_input(count,auto)
+    ScheduleForm { alert:alert,focus:focus,short:short,long:long,count:count,auto:auto,save:save,cancel:cancel }
+}
+
+fn frequency_value(field:Handle) -> i64 needs { Desktop, Launch } {
+    if Desktop.contains_colon(Launch.string_value(field),text_object(c":")) { return 0 }
+    read_duration(field)/60
+}
+
+// Validate the entire draft before committing any setting.
+fn apply_schedule(mut s:Session,form:ScheduleForm,save:bool) -> bool needs { Desktop, Launch } {
+    let focus=read_duration(form.focus)
+    let short=read_duration(form.short)
+    let long=read_duration(form.long)
+    let every=frequency_value(form.count)
+    if focus<1 || short<1 || long<1 || every<1 || every>99 { return false }
+    let auto=Launch.tick(form.auto)
+    if save {
+        remember(c"focus",focus)
+        remember(c"short",short)
+        remember(c"long",long)
+        remember(c"every",every)
+        remember(c"auto",auto)
+    }
+    s.focus=focus
+    s.short_break=short
+    s.long_break=long
+    s.every=every
+    s.automatic=auto
+    if s.phase==0 { let _=cycle(mut s,3,0,0) }
+    true
+}
+
+fn durations(mut s:Session,testing:bool) -> bool needs { Desktop, Launch } {
+    let form=schedule_form(s)
+    if testing {
+        Desktop.write(form.focus,text_object(c"45"))
+        Desktop.write(form.short,text_object(c"7"))
+        Desktop.write(form.long,text_object(c"20"))
+        Desktop.write(form.count,text_object(c"100"))
+        Desktop.state(form.auto,1)
+        assert !apply_schedule(mut s,form,false)
+        Desktop.write(form.count,text_object(c"3"))
+        let mode=Desktop.single(Desktop.arrays(),text_object(c"NSModalPanelRunLoopMode"))
+        Launch.queue_click(form.save,Launch.sel(c"performClick:"),.None,0.5,mode)
+    }
+    Desktop.activate(Desktop.shared(Desktop.application()),true)
+    let applied=false
+    while Launch.modal(form.alert)==1000 {
+        let _=Desktop.active_field(Desktop.dialog_window(form.alert),.None)
+        if apply_schedule(mut s,form,!testing) { applied=true; break }
+        Launch.description_text(form.alert,text_object(c"Use 0:01 through 9:59:59 and a count from 1 to 99."))
+    }
+    Desktop.release(form.alert)
+    applied
+}
+
+fn divider(menu:Handle) needs { Launch } {
+    Launch.append_row(menu,Launch.separator(Launch.menu_items()))
 }

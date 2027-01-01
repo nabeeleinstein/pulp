@@ -50,10 +50,55 @@ fn draw_vessel(s: Session, src: [u8], mut pixels: [u8], view: Handle, mask: Hand
     let _=Desktop.transfer(Desktop.destination(rep),pixels,pixels.len())
     let image=Desktop.canvas(Desktop.alloc(Desktop.image()),Extent { w:1122.0,h:1042.0 })
     Desktop.begin(image,false)
-    Desktop.clip(mask)
-    let _=Desktop.paint(rep,BoxRect {x:0.0,y:0.0,w:1122.0,h:1042.0})
+    paint_shell(rep,mask,s.stem_offset)
     Desktop.end(image)
     Desktop.show_image(view,image)
     Desktop.release(rep)
     Desktop.release(image)
+}
+
+// Split only the green crown. Coordinates follow the original glass texture.
+fn leaves(rise:f64) -> Handle needs { Desktop } {
+    let p=Desktop.path(Desktop.curves())
+    Desktop.start(p,studio(261.0,299.0-rise))
+    Desktop.bend(p,studio(415.0,298.0-rise),studio(302.0,298.0-rise),studio(353.0,285.0-rise))
+    Desktop.bend(p,studio(409.0,395.0-rise),studio(393.0,324.0-rise),studio(376.0,401.0-rise))
+    Desktop.bend(p,studio(578.0,330.0-rise),studio(464.0,377.0-rise),studio(504.0,335.0-rise))
+    Desktop.bend(p,studio(756.0,401.0-rise),studio(647.0,331.0-rise),studio(725.0,401.0-rise))
+    Desktop.bend(p,studio(743.0,298.0-rise),studio(788.0,401.0-rise),studio(769.0,329.0-rise))
+    Desktop.bend(p,studio(877.0,303.0-rise),studio(790.0,287.0-rise),studio(837.0,298.0-rise))
+    Desktop.line(p,studio(882.0,0.0-rise))
+    Desktop.line(p,studio(252.0,0.0-rise))
+    Desktop.close(p)
+    p
+}
+
+fn paint_shell(image:Handle,outline:Handle,lift_points:f64) needs { Desktop } {
+    let frame=BoxRect { x:0.0,y:0.0,w:1122.0,h:1042.0 }
+    if std.f64.abs(lift_points)<0.05 {
+        Desktop.clip(outline)
+        let _=Desktop.paint(image,frame)
+        return
+    }
+    let shift=lift_points*1122.0/250.0
+    let graphics=Desktop.graphics()
+    let crown=leaves(0.0)
+    Desktop.push_state(graphics)
+    Desktop.clip(outline)
+    let body=Desktop.rect_path(Desktop.curves(),frame)
+    Desktop.append_shape(body,crown)
+    Desktop.even_odd(body,1)
+    Desktop.clip(body)
+    let _=Desktop.paint(image,frame)
+    Desktop.pop_state(graphics)
+    if shift>0.0 {
+        Desktop.push_state(graphics)
+        Desktop.clip(outline)
+        Desktop.clip(crown)
+        Desktop.paint_color(Desktop.rgba(Desktop.color(),0.09,0.16,0.11,0.92))
+        Desktop.fill_shape(Desktop.oval_path(Desktop.curves(),BoxRect { x:210.0,y:408.0,w:700.0,h:356.0 }))
+        Desktop.pop_state(graphics)
+    }
+    Desktop.clip(leaves(shift))
+    let _=Desktop.paint(image,BoxRect { x:0.0,y:shift,w:1122.0,h:1042.0 })
 }

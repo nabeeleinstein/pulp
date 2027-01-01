@@ -4,6 +4,19 @@ Package {
     entry: "pulp.main"
     ffi: Ffi {
         symbols: [
+            "NSMenuItem","separatorItem","addItem:","setKeyEquivalent:",
+            "class",
+            "performSelector:withObject:afterDelay:inModes:",
+            "containsString:",
+            "NSStackView","setOrientation:","setSpacing:","addArrangedSubview:","widthAnchor","constraintEqualToConstant:","setActive:","textFieldWithString:","checkboxWithTitle:target:action:","state","setInformativeText:","setNextKeyView:","setLineWidth:","setLineCapStyle:","setStroke","stroke","setBorderWidth:","setBorderColor:","setAttributedTitle:","drawAtPoint:withAttributes:","sizeWithAttributes:",
+            "NSGraphicsContext","saveGraphicsState","restoreGraphicsState","appendBezierPath:","setWindingRule:","fill","setFill","bezierPathWithOvalInRect:","bezierPathWithRect:",
+            "makeFirstResponder:","selectText:","isKeyWindow","setBezelStyle:","setFrameUsingName:","occlusionState","currentItem","status","openURL:",
+            "contentView","setMovableByWindowBackground:","NSAppearance","appearanceNamed:","setAppearance:",
+            "NSMutableData","dataWithLength:","mutableBytes","getBytes:length:","GetApplicationEventTarget","RegisterEventHotKey","pulp_frost","InstallEventHandler","GetEventParameter",
+            "itemWithTag:","view","indexOfItem:","submenu",
+            "setFrameAutosaveName:","setImagePosition:","setDoubleValue:","sendAction:to:",
+            "setSubmenu:",
+            "NSButton","buttonWithTitle:target:action:","setBordered:","performClick:","hitTest:","setMeteringEnabled:","updateMeters","peakPowerForChannel:","volume","NSSlider","sliderWithValue:minValue:maxValue:target:action:","setView:","intValue","setAccessibilityLabel:",
             "stringForKey:","removeObjectForKey:","hasPrefix:","host",
             "NSPanel","pulp_key","setTitle:",
             "NSStatusBar","systemStatusBar","statusItemWithLength:","button","setMenu:","performActionForItemAtIndex:","setItem:","NSTrackingArea","initWithRect:options:owner:userInfo:","addTrackingArea:",
@@ -32,6 +45,6 @@ Package {
             "NSImageView", "initWithFrame:", "setImage:", "setImageScaling:", "setContentView:",
             "NSBezierPath", "bezierPath", "moveToPoint:", "lineToPoint:", "curveToPoint:controlPoint1:controlPoint2:", "closePath", "addClip",
         ]
-        macos: Link { frameworks: ["AppKit", "Foundation", "AVFoundation","CoreGraphics"], libs: ["compression"] }
+        macos: Link { frameworks: ["AppKit", "Foundation", "AVFoundation","CoreGraphics","Carbon"], libs: ["compression"] }
     }
 }

@@ -30,19 +30,11 @@ fn digits(field:Handle,t:i64) needs { Desktop } {
         Desktop.put(attributes,paragraph,text_object(c"NSParagraphStyle"))
         Desktop.release(paragraph)
         Desktop.put(attributes,rounded(if t>=3600 {28.0} else {34.0}),text_object(c"NSFont"))
-        Desktop.put(attributes,cream(),text_object(c"NSColor"))
-        Desktop.put(attributes,Desktop.rgba(Desktop.color(),0.0,0.0,0.0,0.35),text_object(c"NSStrokeColor"))
-        Desktop.put(attributes,Desktop.real(Desktop.numbers(),-2.0),text_object(c"NSStrokeWidth"))
-        let shadow=Desktop.make(Desktop.shades())
-        Desktop.shade(shadow,Desktop.rgba(Desktop.color(),0.0,0.0,0.0,0.88))
-        Desktop.blur(shadow,4.0)
-        Desktop.offset(shadow,xy(0.0,-1.0))
-        Desktop.put(attributes,shadow,text_object(c"NSShadow"))
+        clock_ink(attributes)
         let styled=Desktop.rich(Desktop.alloc(Desktop.attributed()),text_object(value),attributes)
         Desktop.rich_value(field,styled)
         Desktop.align(field,1)
         Desktop.release(styled)
-        Desktop.release(shadow)
         Desktop.release(attributes)
     }
 }
@@ -151,4 +143,214 @@ fn click_stop(s:Session,d:Dial) needs { Desktop } {
     if d.landmark || s.duration%300==0 {
         Desktop.tap(Desktop.performer(Desktop.taps()),if d.landmark {0} else {1},1)
     }
+}
+
+// The symbol is the artwork. A separate transparent NSButton gives each
+// plate an activation target, label, and keyboard-accessible action.
+fn control(root:Handle,listener:Handle,code:i64,title:std.ffi.CStr,move frame:BoxRect) -> Handle needs { Desktop, Launch } {
+    let button=Desktop.make_button(Desktop.buttons_class(),text_object(c""),listener,Launch.sel(c"pulpPick:"))
+    Desktop.border(button,false)
+    Desktop.accessible(button,text_object(title))
+    Desktop.layout(button,frame)
+    Launch.mark(button,code)
+    Desktop.add(root,button)
+    button
+}
+
+fn timer_title(button:Handle,seconds:i64,counting:bool) needs { Desktop, Launch } {
+    if !counting { Launch.button_title(button,text_object(c"")); return }
+    let h=seconds/3600
+    let m=(seconds/60)%60
+    let n=seconds%60
+    let a=if m<10 {"0"} else {""}
+    let b=if n<10 {"0"} else {""}
+    provide { std.mem.Arena } {
+        let label=if h>0 {" ${h}:${a}${m}:${b}${n}"} else {" ${a}${m}:${b}${n}"}
+        let value=std.ffi.CStr.from_str(label) catch { std.Malformed { .. } => return }
+        Launch.button_title(button,text_object(value))
+    }
+}
+
+// Test the actual AppKit view at the displayed symbol, not a saved action code.
+fn activate_at(root:Handle,x:f64,y:f64,expected:i64) needs { Desktop, Launch } {
+    if Desktop.hit_view(root,xy(x,y)) is .Some(button) {
+        assert Launch.choice(button)==expected
+        Desktop.press(button,.None)
+    } else { assert false }
+}
+
+
+fn make_guide(owner:Handle,listener:Handle,mask:Handle,src:[u8],mut pixels:[u8]) -> Handle needs { Desktop, Launch } {
+    let bounds=BoxRect {x:0.0,y:0.0,w:548.0,h:488.0}
+    let panel=Desktop.create(Desktop.alloc(Launch.native_class(owner)),bounds,0,2,false)
+    Desktop.opaque(panel,false)
+    Desktop.background(panel,Desktop.clear(Desktop.color()))
+    Desktop.shadow(panel,true)
+    Desktop.movable_bg(panel,true)
+    Desktop.hides(panel,false)
+    Desktop.level(panel,3)
+    Desktop.auto_release(panel,false)
+    let card=Desktop.init_view(Desktop.alloc(Desktop.effects()),bounds)
+    Desktop.appearance(card,Desktop.appearance_name(Desktop.appearances(),text_object(c"NSAppearanceNameDarkAqua")))
+    Desktop.material(card,13)
+    Desktop.blending(card,0)
+    Desktop.state(card,1)
+    Desktop.layered(card,true)
+    Desktop.round_layer(Desktop.layer(card),28.0)
+    Desktop.clip_layer(Desktop.layer(card),true)
+    Launch.rim(Desktop.layer(card),1.0)
+    Launch.rim_color(Desktop.layer(card),Desktop.cg(Desktop.rgba(Desktop.color(),1.0,1.0,1.0,0.19)))
+    Desktop.content(panel,card)
+    let shade=Desktop.init_view(Desktop.alloc(Desktop.plain_view()),bounds)
+    Desktop.layered(shade,true)
+    Desktop.layer_fill(Desktop.layer(shade),Desktop.cg(Desktop.rgba(Desktop.color(),0.055,0.065,0.073,0.66)))
+    Desktop.add(card,shade)
+    Desktop.release(shade)
+    let sample=Desktop.init_view(Desktop.alloc(Desktop.image_view()),BoxRect {x:156.0,y:176.0,w:236.0,h:219.0})
+    Desktop.scale_icon(sample,1)
+    Desktop.add(card,sample)
+    let demo=Session { fill:0.73,slope:0.065 }
+    draw_vessel(demo,src,mut pixels,sample,mask)
+    Desktop.release(sample)
+    guide_overlay(card,bounds)
+    let done=Desktop.make_button(Desktop.buttons_class(),text_object(c"Got it"),listener,Launch.sel(c"pulpPick:"))
+    Launch.mark(done,45)
+    Desktop.layout(done,BoxRect {x:208.0,y:21.0,w:132.0,h:38.0})
+    Desktop.border(done,false)
+    Desktop.layered(done,true)
+    Desktop.layer_fill(Desktop.layer(done),Desktop.cg(Desktop.rgba(Desktop.color(),0.99,0.92,0.81,1.0)))
+    Desktop.round_layer(Desktop.layer(done),19.0)
+    let attrs=guide_attributes(16.0,true)
+    Desktop.put(attrs,Desktop.black(Desktop.color()),text_object(c"NSColor"))
+    let title=Desktop.rich(Desktop.alloc(Desktop.attributed()),text_object(c"Got it"),attrs)
+    Launch.rich_title(done,title)
+    Desktop.release(title)
+    Desktop.release(attrs)
+    Desktop.add(card,done)
+    Desktop.release(card)
+    Desktop.center(panel)
+    panel
+}
+
+fn duration_entry(root:Handle) -> Handle needs { Desktop } {
+    let input=Desktop.init_view(Desktop.alloc(Desktop.fields()),BoxRect {x:42.0,y:8.0,w:166.0,h:36.0})
+    Desktop.align(input,1)
+    Desktop.style(input,Desktop.font(Desktop.fonts(),26.0,0.25))
+    Desktop.border_style(input,1)
+    Desktop.hint(input,text_object(c"mm:ss"))
+    Desktop.accessible(input,text_object(c"Timer duration in minutes or minutes and seconds"))
+    Desktop.hidden(input,true)
+    Desktop.add(root,input)
+    Desktop.release(input)
+    input
+}
+
+fn read_duration(field:Handle) -> i64 needs { Desktop, Launch } {
+    let text=Launch.utf8(Launch.string_value(field)).to_str() catch { std.Malformed { .. } => return 0 }
+    parse_time(text)
+}
+fn clock_ink(attributes:Handle) needs { Desktop } {
+    Desktop.put(attributes,cream(),text_object(c"NSColor"))
+    Desktop.put(attributes,Desktop.rgba(Desktop.color(),0.0,0.0,0.0,0.35),text_object(c"NSStrokeColor"))
+    Desktop.put(attributes,Desktop.real(Desktop.numbers(),-2.0),text_object(c"NSStrokeWidth"))
+    let shadow=Desktop.make(Desktop.shades())
+    Desktop.shade(shadow,Desktop.rgba(Desktop.color(),0.0,0.0,0.0,0.88))
+    Desktop.blur(shadow,4.0)
+    Desktop.offset(shadow,xy(0.0,-1.0))
+    Desktop.put(attributes,shadow,text_object(c"NSShadow"))
+    Desktop.release(shadow)
+}
+
+fn break_text(field:Handle,rest:i64) needs { Desktop } {
+    if rest==0 { return }
+    let attrs=Desktop.make(Desktop.dictionaries())
+    clock_ink(attrs)
+    let centered=Desktop.make(Desktop.paragraphs())
+    Desktop.align(centered,1)
+    Desktop.put(attrs,centered,text_object(c"NSParagraphStyle"))
+    Desktop.release(centered)
+    Desktop.put(attrs,rounded(10.0),text_object(c"NSFont"))
+    let label=text_object(if rest==2 {c"LONG BREAK"} else {c"SHORT BREAK"})
+    let styled=Desktop.rich(Desktop.alloc(Desktop.attributed()),label,attrs)
+    Desktop.rich_value(field,styled)
+    Desktop.align(field,1)
+    Desktop.release(styled)
+    Desktop.release(attrs)
+}
+fn guide_font(size:f64,weight:f64) -> Handle needs { Desktop } {
+    let base=Desktop.system_font(Desktop.fonts(),size,weight)
+    if Desktop.design(Desktop.descriptor(base),text_object(c"NSFontDescriptorSystemDesignRounded")) is .Some(d) {
+        return Desktop.designed(Desktop.fonts(),d,size)
+    }
+    base
+}
+
+fn guide_attributes(size:f64,strong:bool) -> Handle needs { Desktop } {
+    let attrs=Desktop.make(Desktop.dictionaries())
+    let ink=if strong {Desktop.rgba(Desktop.color(),1.0,0.94,0.84,1.0)} else {Desktop.rgba(Desktop.color(),0.96,0.96,0.96,0.85)}
+    Desktop.put(attrs,ink,text_object(c"NSColor"))
+    Desktop.put(attrs,guide_font(size,if strong {0.4} else {0.23}),text_object(c"NSFont"))
+    attrs
+}
+
+// The guide artwork is in the same 548 by 488 top-left space as the sample glass.
+fn guide_line(label:std.ffi.CStr,x:f64,y:f64,size:f64,strong:bool) needs { Desktop, Launch } {
+    let attrs=guide_attributes(size,strong)
+    let title=text_object(label)
+    let measured=Launch.text_size(title,attrs)
+    Launch.draw_text(title,xy(std.f64.round(x-measured.w/2.0),y),attrs)
+    Desktop.release(attrs)
+}
+
+fn guide_arrow(ax:f64,ay:f64,bx:f64,by:f64,cx:f64,cy:f64) needs { Desktop, Launch } {
+    let p=Desktop.path(Desktop.curves())
+    Desktop.start(p,xy(ax,ay))
+    Desktop.bend(p,xy(cx,cy),xy(bx,by),xy(bx,by))
+    let dx=cx-bx
+    let dy=cy-by
+    let length=std.f64.sqrt(dx*dx+dy*dy)
+    for k in 0..2 {
+        let sign=if k==0 { -1.0 } else {1.0}
+        let u=(dx*std.f64.cos(0.5)-dy*sign*std.f64.sin(0.5))/length
+        let v=(dy*std.f64.cos(0.5)+dx*sign*std.f64.sin(0.5))/length
+        Desktop.start(p,xy(cx,cy))
+        Desktop.line(p,xy(cx-8.0*u,cy-8.0*v))
+    }
+    Launch.stroke_ink(Desktop.rgba(Desktop.color(),0.77,0.91,0.71,0.95))
+    Launch.pen_size(p,1.8)
+    Launch.cap(p,1)
+    Launch.stroke_path(p)
+}
+
+fn guide_overlay(card:Handle,move bounds:BoxRect) needs { Desktop, Launch } {
+    let art=Desktop.canvas(Desktop.alloc(Desktop.image()),Extent {w:548.0,h:488.0})
+    Desktop.begin(art,true)
+    guide_line(c"Meet Pulp",274.0,23.0,30.0,true)
+    guide_line(c"Tap once to focus. Breaks start automatically.",274.0,63.0,15.0,false)
+    guide_line(c"Tap the stem",445.0,112.0,16.0,true)
+    guide_line(c"Start or pause",445.0,134.0,14.0,false)
+    guide_arrow(379.0,127.0,353.0,108.0,318.0,125.0)
+    guide_line(c"Drag the glass",91.0,160.0,16.0,true)
+    guide_line(c"Move the timer",91.0,182.0,14.0,false)
+    guide_arrow(107.0,209.0,111.0,237.0,158.0,229.0)
+    guide_line(c"Turn the base",458.0,254.0,16.0,true)
+    guide_line(c"Drag or scroll",458.0,276.0,14.0,false)
+    guide_arrow(437.0,303.0,411.0,323.0,362.0,298.0)
+    guide_line(c"Click the time",97.0,319.0,16.0,true)
+    guide_line(c"Type minutes or m:ss",97.0,341.0,13.0,false)
+    guide_arrow(163.0,333.0,185.0,316.0,216.0,332.0)
+    guide_line(c"25:00",274.0,316.0,32.0,true)
+    guide_line(c"Right-click for Focus & breaks or Sound & radio.",274.0,393.0,14.0,false)
+    Desktop.end(art)
+    let overlays=Desktop.init_view(Desktop.alloc(Desktop.image_view()),bounds)
+    Desktop.show_image(overlays,art)
+    Desktop.add(card,overlays)
+    Desktop.release(art)
+    Desktop.release(overlays)
+}
+
+
+fn guide_visible(help:Option<Handle>) -> bool needs { Desktop } {
+    if help is .Some(panel) { return Desktop.visible(panel) }
+    false
 }
