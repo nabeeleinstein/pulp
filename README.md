@@ -9,6 +9,6 @@ This branch is the first slice of [Pulp](https://github.com/nabeeleinstein/pulp/
 
 **Tap the stem** to start 25 minutes of focus. Scroll while idle to change the time. Hover near a corner for radio, frost, reset and settings. Right-click for settings, or click the clock to type a duration.
 
-**Launcher shortcuts** · Import [Pulp Quicklinks](docs/Pulp-Quicklinks.json) in Raycast. In Tinycast, create a Quicklink using a URL from the file, such as `pulp-blood://start`.
+**Launcher shortcuts** · Import [Pulp Quicklinks](docs/Pulp-Quicklinks.json) in Raycast. In Tinycast, create a Quicklink using a URL from the file, such as `pulp-blood://start`. To choose a length, use `pulp-blood://start?minutes=45` or `pulp-blood://break?minutes=10`. Minutes and seconds work too, as in `1:30`. A timed link replaces a session that is already running.
 
 [Build the preview](docs/BUILD.md) · [Stable version](https://github.com/nabeeleinstein/pulp/tree/main) · [Blood](https://github.com/anomalyco/blood)

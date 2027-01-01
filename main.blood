@@ -248,6 +248,15 @@ pub fn cycle(mut s: Session, action: i64, value: i64, now: i64) -> i64 {
         s.angle = s.focus.to_f64()/60.0
         return event(mut s,1,s.focus,now)
     }
+    // Begin at once from a launcher: 4 focus, 5 short break, 6 long break.
+    if action >= 4 {
+        let _ = event(mut s,3,0,now)
+        let usual = if action == 4 { s.focus } else if action == 5 { s.short_break } else { s.long_break }
+        let _ = event(mut s,1,if value > 0 { value } else { usual },now)
+        s.rest = action-4
+        s.angle = s.duration.to_f64()/60.0
+        return cycle(mut s,2,0,now)
+    }
     if s.phase == 1 && now >= s.deadline {
         let boundary = s.deadline
         if s.rest == 0 {
@@ -316,6 +325,21 @@ test "four sessions and automatic return" {
     assert cycle(mut s,2,0,now)==1500
     assert cycle(mut s,0,0,now+1802000)==1498
     assert s.phase==1 && s.rest==0
+}
+
+test "a launcher starts a chosen length or a break" {
+    let s = Session {}
+    assert cycle(mut s,4,2700,1000) == 2700
+    assert s.phase == 1 && s.rest == 0 && s.focus == 1500
+    // It replaces a session that is already running.
+    assert cycle(mut s,4,600,60000) == 600
+    assert cycle(mut s,5,0,61000) == 300
+    assert s.phase == 1 && s.rest == 1 && s.green == 1.0 && s.completed == 0
+    assert cycle(mut s,6,0,62000) == 900
+    assert s.rest == 2
+    // A finished break returns to the usual focus, waiting.
+    assert cycle(mut s,0,0,62000+900000) == 1500
+    assert s.phase == 0 && s.rest == 0
 }
 
 test "glass banks against the drag" {

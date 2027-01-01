@@ -127,15 +127,51 @@ pub fn receive(_this: Handle, _cmd: Handle, e: Handle, _reply: u64) {
         if Launch.parameter(e,0x2d2d2d2d) is .Some(item) {
             if Launch.value(item) is .Some(value) {
                 let url=Launch.utf8(value).to_str() catch { std.Malformed { .. } => return }
-                let code=command_code(url)
-                if code!=0 {
+                let ask=request(url)
+                if ask.code!=0 {
                     let app=Desktop.shared(Desktop.application())
-                    let message=Launch.command(Desktop.events(),15,xy(0.0,0.0),0,0.0,0,0,1701,code,0)
+                    let message=Launch.command(Desktop.events(),15,xy(0.0,0.0),0,0.0,0,0,1701,ask.code,ask.seconds)
                     Desktop.post(app,message,false)
                 }
             }
         }
     }
+}
+
+@derive(Copy)
+struct Request { code: i64 = 0, seconds: i64 = 0 }
+
+// A link may carry a length: start?minutes=45, break?minutes=10 or start?minutes=1:30.
+fn request(url: str) -> Request {
+    let parts=url.split("?minutes=")
+    if parts.len()==1 { return Request { code:command_code(url) } }
+    if parts.len()!=2 { return Request {} }
+    let code:i64=match parts[0] {
+        "pulp-blood://start" => 53
+        "pulp-blood://break" => 54
+        "pulp-blood://long-break" => 55
+        _ => 0
+    }
+    // Launchers may encode the colon.
+    let plain=parts[1].replace("%3A",":").replace("%3a",":")
+    let seconds=parse_time(std.bytes.of_str(plain).view_of())
+    if code==0 || seconds<=0 { return Request {} }
+    Request { code:code, seconds:seconds }
+}
+
+test "links can carry a length" {
+    let focus=request("pulp-blood://start?minutes=45")
+    assert focus.code==53 && focus.seconds==2700
+    assert request("pulp-blood://start?minutes=1%3A30").seconds==90
+    assert request("pulp-blood://break?minutes=10").code==54
+    assert request("pulp-blood://break").code==54 && request("pulp-blood://break").seconds==0
+    assert request("pulp-blood://long-break").code==55
+    assert request("pulp-blood://start").code==1
+    assert request("pulp-blood://start?minutes=").code==0
+    assert request("pulp-blood://start?minutes=-5").code==0
+    assert request("pulp-blood://start?minutes=99999").code==0
+    assert request("pulp-blood://reset?minutes=5").code==0
+    assert request("pulp-blood://start?minutes=5?minutes=6").code==0
 }
 
 fn command_code(url: str) -> i64 {
@@ -148,6 +184,8 @@ fn command_code(url: str) -> i64 {
         "pulp-blood://brown" => 6
         "pulp-blood://quiet" => 7
         "pulp-blood://preview-brown" => 8
+        "pulp-blood://break" => 54
+        "pulp-blood://long-break" => 55
         _ => 0
     }
 }

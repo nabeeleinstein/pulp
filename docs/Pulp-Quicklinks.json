@@ -1,8 +1,12 @@
 [
   {"name":"Pulp Start","link":"pulp-blood://start"},
+  {"name":"Pulp Start For","link":"pulp-blood://start?minutes={argument name=\"Minutes\"}"},
   {"name":"Pulp Pause","link":"pulp-blood://pause"},
   {"name":"Pulp Resume","link":"pulp-blood://resume"},
   {"name":"Pulp Reset","link":"pulp-blood://reset"},
+  {"name":"Pulp Short Break","link":"pulp-blood://break"},
+  {"name":"Pulp Long Break","link":"pulp-blood://long-break"},
+  {"name":"Pulp Break For","link":"pulp-blood://break?minutes={argument name=\"Minutes\"}"},
   {"name":"Pulp Show","link":"pulp-blood://show"},
   {"name":"Pulp Brown Noise","link":"pulp-blood://brown"},
   {"name":"Pulp Silence","link":"pulp-blood://quiet"}

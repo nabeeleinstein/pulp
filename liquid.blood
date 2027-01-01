@@ -633,7 +633,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
             editing=true
         }
         if editing && Desktop.focused(win) { editor_had_focus=true }
-        if editing && (command==47 || command==48 || command==4 || command==9 || command==38 || command==1 || (editor_had_focus && !Desktop.focused(win))) {
+        if editing && (command==47 || command==48 || command==4 || command==9 || command==38 || command==1 || command>=53 || (editor_had_focus && !Desktop.focused(win))) {
             let _=Desktop.active_field(win,.None)
             if command==47 {
                 let input=read_duration(field)
@@ -791,11 +791,11 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
         let stamp = Desktop.seconds(process)
         if !probe {
             let instant=(Desktop.nanos(6)/1000000).to_i64()
-            let action:i64=if command==4 {3} else if command==9 || (command==1 && (s.phase==0 || s.phase==3)) || (command==2 && s.phase==1) || (command==3 && s.phase==2) {2} else {0}
+            let action:i64=if command==4 {3} else if command>=53 && command<=55 {command-49} else if command==9 || (command==1 && (s.phase==0 || s.phase==3)) || (command==2 && s.phase==1) || (command==3 && s.phase==2) {2} else {0}
             let before=s.phase
             let rest_before=s.rest
             if action==2 && s.phase==0 && !dial.loose { grip(mut s,mut dial,false) }
-            let shown=cycle(mut s,action,0,instant)
+            let shown=cycle(mut s,action,payload,instant)
             if rest_before!=s.rest {
                 if !buttons_test { remember(c"completed",s.completed) }
                 if frozen {
@@ -821,7 +821,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
             // Window order changes drop animations, so begin again on return.
             if floating && (chosen || (in_sight && !inviting)) { beckon(crown_layer) }
             inviting=floating && in_sight
-            if action==3 { dial=Dial { initial:s.duration }; m.active=true }
+            if action>=3 { dial=Dial { initial:s.duration }; m.active=true }
             if before!=s.phase || rest_before!=s.rest { sync_source=true; refresh_menu=true }
             if cues && !muted && (before!=s.phase || rest_before!=s.rest) {
                 if rest_before!=s.rest { cue(finish,chime) } else if s.phase==1 { cue(beginning,chime) } else if s.phase==2 { cue(pause_cue,chime) }
