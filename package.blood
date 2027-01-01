@@ -4,6 +4,13 @@ Package {
     entry: "pulp.main"
     ffi: Ffi {
         symbols: [
+            "hasPreciseScrollingDeltas",
+            "superview","mouseLocationOutsideOfEventStream",
+            "NSView","setHidden:","scrollingDeltaY",
+            "NSObject", "objc_allocateClassPair", "sel_registerName", "class_addMethod", "objc_registerClassPair", "pulp_receive", "NSAppleEventManager", "sharedAppleEventManager", "setEventHandler:andSelector:forEventClass:andEventID:", "removeEventHandlerForEventClass:andEventID:",
+            "paramDescriptorForKeyword:", "stringValue", "UTF8String", "subtype", "data1", "data2", "otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:",
+            "clock_gettime_nsec_np", "AVAudioPlayer", "NSURL", "fileURLWithPath:", "initWithContentsOfURL:error:", "setVolume:", "setNumberOfLoops:", "play", "stop", "isPlaying", "prepareToPlay", "pause", "duration", "setCurrentTime:", "currentTime",
+            "NSTextField", "labelWithString:", "setStringValue:", "setFrame:", "addSubview:", "setTextColor:", "whiteColor", "setAlignment:", "setFont:", "NSFont", "monospacedDigitSystemFontOfSize:weight:", "setAccessibilityLabel:", "setShadow:", "NSShadow", "setShadowBlurRadius:", "setShadowColor:", "blackColor", "setShadowOffset:", "setToolTip:",
             "release", "setAcceptsMouseMovedEvents:", "activateIgnoringOtherApps:", "isOpaque", "isVisible", "windowNumber", "orderOut:",
             "NSDate", "dateWithTimeIntervalSinceNow:", "distantFuture", "nextEventMatchingMask:untilDate:inMode:dequeue:", "sendEvent:", "updateWindows", "type", "locationInWindow", "timestamp", "keyCode", "setFrameOrigin:", "performWindowDragWithEvent:", "pressedMouseButtons", "NSEvent", "frame", "displayIfNeeded", "NSProcessInfo", "processInfo", "systemUptime", "NSWorkspace", "sharedWorkspace", "accessibilityDisplayShouldReduceMotion", "postEvent:atStart:", "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
             "NSApplication", "NSWindow", "NSColor", "sharedApplication",
@@ -17,6 +24,6 @@ Package {
             "NSImageView", "initWithFrame:", "setImage:", "setImageScaling:", "setContentView:",
             "NSBezierPath", "bezierPath", "moveToPoint:", "lineToPoint:", "curveToPoint:controlPoint1:controlPoint2:", "closePath", "addClip",
         ]
-        macos: Link { frameworks: ["AppKit", "Foundation"], libs: ["compression"] }
+        macos: Link { frameworks: ["AppKit", "Foundation", "AVFoundation"], libs: ["compression"] }
     }
 }

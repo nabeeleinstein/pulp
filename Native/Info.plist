@@ -5,6 +5,11 @@
 <key>CFBundleName</key><string>Pulp Blood</string>
 <key>CFBundleExecutable</key><string>PulpBlood</string>
 <key>CFBundleIconFile</key><string>Pulp.icns</string>
+<key>CFBundleURLTypes</key><array><dict>
+<key>CFBundleURLName</key><string>local.pulp.bloodnative.commands</string>
+<key>CFBundleURLSchemes</key><array><string>pulp-blood</string></array>
+<key>CFBundleTypeRole</key><string>Viewer</string>
+</dict></array>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>

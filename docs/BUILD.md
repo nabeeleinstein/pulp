@@ -9,13 +9,13 @@ blood test
 app="build/Pulp Blood.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Native/Info.plist "$app/Contents/"
-cp Assets/Glass.lzfse Art/Pulp.icns "$app/Contents/Resources/"
+cp Assets/Brown.m4a Assets/Glass.lzfse Art/Pulp.icns "$app/Contents/Resources/"
 blood build --release -o "$app/Contents/MacOS/PulpBlood"
 codesign --force --sign - "$app"
 open -n "$app"
 ```
 
-Right-click to quit. Standalone runs use a different bundle ID from the released app. The preview has no network, audio or preference access.
+Tap the stem to start or pause. Hover for controls, right-click to pin them and use × to quit. The music button loops the bundled brown noise. This preview has its own bundle ID.
 
 ## How the window works
 

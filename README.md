@@ -7,8 +7,8 @@ This branch is the first slice of [Pulp](https://github.com/nabeeleinstein/pulp/
   <img src="docs/native/rest.png" alt="The same tomato after the surface has settled" width="40%">
 </p>
 
-**Try it** · Sweep across the liquid, drag the glass to move the window, and right-click the tomato to quit.
+**Tap the stem** to start 25 minutes of focus. Scroll while idle to change the time. Hover to reveal reset, playback, brown noise and quit. Right-click keeps the controls visible until you right-click again.
 
-The preview opens at a fixed 71% fill so you can experiment immediately. The timer, settings and sound controls are still on the [stable branch](https://github.com/nabeeleinstein/pulp).
+**Launcher shortcuts** · Import [Pulp Quicklinks](docs/Pulp-Quicklinks.json) in Raycast. In Tinycast, create a Quicklink using a URL from the file, such as `pulp-blood://start`.
 
-[Build the preview](docs/BUILD.md) · [Blood source](https://github.com/anomalyco/blood)
+[Build the preview](docs/BUILD.md) · [Stable version](https://github.com/nabeeleinstein/pulp/tree/main) · [Blood](https://github.com/anomalyco/blood)

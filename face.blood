@@ -1,0 +1,27 @@
+namespace pulp
+
+fn caption(root:Handle,value:std.ffi.CStr,x:f64,y:f64,w:f64,size:f64) -> Handle needs { Desktop } {
+    let field=Desktop.label(Desktop.fields(),text_object(value))
+    Desktop.layout(field,BoxRect {x:x,y:y,w:w,h:size+9.0})
+    Desktop.align(field,1)
+    Desktop.style(field,Desktop.font(Desktop.fonts(),size,0.48))
+    Desktop.ink(field,Desktop.white(Desktop.color()))
+    let shade=Desktop.make(Desktop.shades())
+    Desktop.shade(shade,Desktop.black(Desktop.color()))
+    Desktop.blur(shade,4.0)
+    Desktop.effect(field,shade)
+    Desktop.release(shade)
+    Desktop.add(root,field)
+    field
+}
+
+fn digits(field:Handle,t:i64) needs { Desktop } {
+    let minutes=t/60
+    let seconds=t%60
+    let a=if minutes<10 {"0"} else {""}
+    let b=if seconds<10 {"0"} else {""}
+    provide { std.mem.Arena } {
+        let value=std.ffi.CStr.from_str("${a}${minutes}:${b}${seconds}") catch { std.Malformed { .. } => return }
+        Desktop.write(field,text_object(value))
+    }
+}

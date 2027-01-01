@@ -101,10 +101,11 @@ pub fn glass(s: Session, src: [u8], mut out: [u8]) {
         }
     }
     // Short-lived bubbles during a wake or refill, clipped below the meniscus.
-    if s.green > 0.0 || s.wake_power != 0.0 {
+    if s.rising || s.green > 0.0 || s.wake_power != 0.0 {
         for k in 0..5 {
             let f = k.to_f64()
-            let progress = if s.green > 0.0 { s.fill*1.5-f*0.11 } else { s.wake_age*1.35-f*0.08 }
+            let phase=(s.duration*1000-s.left).to_f64()*(0.000039+0.000003*f)+f*0.381
+            let progress = if s.green > 0.0 { s.fill*1.5-f*0.11 } else if s.rising { phase-std.f64.floor(phase) } else { s.wake_age*1.35-f*0.08 }
             if progress <= 0.0 || progress >= 1.0 { continue }
             let cx = 281.0 + (f-2.0)*44.0 + 5.0*std.f64.sin(f+progress*5.0)
             let cy = 408.0 - progress*(118.0 + f*9.0)

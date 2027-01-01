@@ -1,0 +1,9 @@
+[
+  {"name":"Pulp Start","link":"pulp-blood://start"},
+  {"name":"Pulp Pause","link":"pulp-blood://pause"},
+  {"name":"Pulp Resume","link":"pulp-blood://resume"},
+  {"name":"Pulp Reset","link":"pulp-blood://reset"},
+  {"name":"Pulp Show","link":"pulp-blood://show"},
+  {"name":"Pulp Brown Noise","link":"pulp-blood://brown"},
+  {"name":"Pulp Silence","link":"pulp-blood://quiet"}
+]

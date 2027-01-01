@@ -41,7 +41,21 @@ fn bank(mut s: Session, mut m: Motion, x: f64, y: f64, reduce: bool) -> bool {
     true
 }
 
-fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Session, src: [u8], mut pixels: [u8], probe: bool) needs { Desktop, std.sys.Stdio } {
+fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Session, src: [u8], mut pixels: [u8], probe: bool) needs { Desktop, Launch, std.sys.Stdio } {
+    let root=Desktop.parent(view)
+    let clock=caption(root,c"25:00",42.0,0.0,166.0,31.0)
+    let reset=caption(root,c"↺",4.0,6.0,36.0,21.0)
+    let toggle=caption(root,c"▶",210.0,6.0,36.0,19.0)
+    let sound=caption(root,c"♫",4.0,232.0,36.0,21.0)
+    let close=caption(root,c"×",210.0,232.0,36.0,22.0)
+    let file=Desktop.asset(Desktop.bundle(Desktop.bundles()),text_object(c"Brown"),text_object(c"m4a"))
+    let player=Desktop.audio(Desktop.alloc(Desktop.players()),Desktop.url(Desktop.urls(),file),0)
+    let noise=false
+    let pinned=false
+    let controls=false
+    let visible=true
+    let previous:i64 = -1
+    let dial=Dial { initial:1500 }
     let mode = text_object(c"kCFRunLoopDefaultMode")
     let process = Desktop.process(Desktop.processes())
     let workspace = Desktop.space(Desktop.spaces())
@@ -50,6 +64,7 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
     let last: f64 = Desktop.seconds(process)
     let began = last
     let origin = Desktop.bounds(win)
+    let checked=false
     let injected = false
     let moved = false
     let peak: f64 = 0.0
@@ -59,8 +74,21 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
     let period: f64 = 1.0/45.0
     while running {
         let pool = Desktop.make(Desktop.pool())
+        let command:i64=0
         let now = Desktop.seconds(process)
+        if probe && !checked && now-began>0.18 {
+            post_pointer(app,win,3,125.0,132.0,now)
+            checked=true
+            if player is .Some(test_player) {
+                Desktop.volume(test_player,0.0)
+                assert Desktop.play(test_player)
+            } else { assert false }
+        }
         if probe && !injected && now-began>0.55 {
+            if player is .Some(test_player) {
+                assert Desktop.playing(test_player) && Desktop.elapsed(test_player)>0.0
+                Desktop.stop(test_player)
+            }
             for i in 0..6 {
                 let t = i.to_f64()
                 post_pointer(app,win,5,70.0+t*20.0,94.0,now-0.08+t*0.016)
@@ -77,7 +105,9 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
             moved = true
         }
         if probe && now-began>5.0 {
+
             let rect = Desktop.bounds(win)
+            assert visible && pinned && Desktop.visible(win)
             let dx = rect.x-origin.x
             let dy = rect.y-origin.y
             std.sys.Stdio.eprintln("frames $frames, peak tilt $peak, settled ${!m.active}, drag ($dx,$dy)")
@@ -88,13 +118,38 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
         let due = if m.dragging || m.active || probe {
             Desktop.after(Desktop.dates(),std.num.max(0.0,period-(now-last)))
         } else {
-            Desktop.future(Desktop.dates())
+            if s.phase==1 || controls { Desktop.after(Desktop.dates(),0.08) } else { Desktop.future(Desktop.dates()) }
         }
         if Desktop.next(app,std.u64.MAX,due,mode,true) is .Some(e) {
             let kind = Desktop.kind(e)
-            if kind==3 || (kind==10 && Desktop.key(e)==53) {
-                running = false
+            if kind==3 {
+                pinned = !pinned
+                controls = pinned
+            } else if kind==15 && Launch.tag(e)==1701 {
+                command = Launch.action(e)
+            } else if kind==10 {
+                if Desktop.key(e)==49 { command=9 }
+                if Desktop.key(e)==53 { pinned=false; controls=false }
+            } else if kind==22 && s.phase==0 {
+                if now-dial.last_turn>0.32 { dial=Dial { initial:s.duration } }
+                let delta=wheel_delta(mut dial,Desktop.scroll(e),Desktop.precise(e))
+                if delta!=0.0 {
+                    let target=adjust(mut s,mut dial,delta,true,now)
+                    let _ = cycle(mut s,1,target,(Desktop.nanos(6)/1000000).to_i64())
+                    m.active=true
+                }
             } else if kind==1 {
+                let hit=Desktop.position(e)
+                if controls && hit.y>226.0 && hit.x>202.0 {
+                    running=false
+                } else if controls && hit.y>226.0 && hit.x<48.0 {
+                    command=if noise {7} else {6}
+                } else if hit.y<45.0 && hit.x<48.0 {
+                    command=4
+                } else if hit.y<45.0 || (hit.y>201.0 && std.f64.abs(hit.x-125.0)<62.0) {
+                    command=9
+                } else {
+
                 let rect = Desktop.bounds(win)
                 m.screen_x = rect.x
                 m.screen_y = rect.y
@@ -102,12 +157,14 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
                 m.last = 0.0
                 if !m.active { last = now }
                 Desktop.begin_drag(win,e)
+                }
             } else if kind==2 || kind==6 {
                 // Do not replay queued positions. A release can be swallowed by macOS.
                 let _ = kind
-            } else if kind==5 && !m.dragging && !Desktop.reduced(workspace) {
+            } else if kind==5 && !m.dragging {
                 let p = Desktop.position(e)
-                if stir(mut s,mut m,p.x,232.0-p.y,Desktop.stamp(e)) {
+                controls=true
+                if !Desktop.reduced(workspace) && stir(mut s,mut m,p.x,274.0-p.y,Desktop.stamp(e)) {
                     if !m.active { last = now }
                     m.active = true
                     wetted = true
@@ -116,10 +173,44 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
                 Desktop.deliver(app,e)
             }
         }
+        if controls!=visible {
+            Desktop.hidden(reset,!controls)
+            Desktop.hidden(toggle,!controls)
+            Desktop.hidden(sound,!controls)
+            Desktop.hidden(close,!controls)
+            visible=controls
+        }
+        if command==5 { Desktop.show(win) }
+        if command>=6 && command<=8 {
+            if player is .Some(audio) {
+                Desktop.stop(audio)
+                noise=command!=7
+                if noise {
+                    Desktop.loops(audio,if command==8 {0} else {-1})
+                    Desktop.volume(audio,0.48)
+                    noise=Desktop.play(audio)
+                }
+                Desktop.write(sound,text_object(if noise {c"◼"} else {c"♫"}))
+            }
+        }
         let stamp = Desktop.seconds(process)
+        if !probe {
+            let instant=(Desktop.nanos(6)/1000000).to_i64()
+            let action=if command==4 {3} else if command==9 || (command==1 && s.phase==0) || (command==2 && s.phase==1) || (command==3 && s.phase==2) {2} else {0}
+            let shown=cycle(mut s,action,0,instant)
+            s.rising=s.phase!=0 && !Desktop.reduced(workspace)
+            if shown!=previous || action!=0 {
+                digits(clock,shown)
+                Desktop.write(toggle,text_object(if s.phase==1 {c"Ⅱ"} else {c"▶"}))
+                previous=shown
+                m.active=true
+            }
+            if s.phase==1 && s.rising && stamp-last>=0.08 { m.active=true }
+        }
         if (m.active || m.dragging) && stamp-last>=period {
             let reduce = Desktop.reduced(workspace)
             if m.dragging {
+
                 let rect = Desktop.bounds(win)
                 if bank(mut s,mut m,rect.x,rect.y,reduce) { m.active = true }
                 m.dragging = (Desktop.buttons(events) & 1) != 0
@@ -135,6 +226,10 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
         }
         Desktop.refresh(app)
         Desktop.drain(pool)
+        if !pinned && controls {
+            let point=Desktop.local_mouse(win)
+            controls=point.x>=0.0 && point.x<=250.0 && point.y>=0.0 && point.y<=274.0
+        }
     }
 }
 
