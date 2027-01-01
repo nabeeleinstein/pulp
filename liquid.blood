@@ -6,6 +6,8 @@ struct Motion {
     last: f64 = 0.0
     x: f64 = 0.0
     y: f64 = 0.0
+    screen_x: f64 = 0.0
+    screen_y: f64 = 0.0
     dragging: bool = false
     active: bool = false
 }
@@ -27,10 +29,23 @@ fn post_pointer(app: Handle, win: Handle, kind: u64, x: f64, y: f64, time: f64) 
     Desktop.post(app,e,false)
 }
 
+// The Window Server owns positioning. The frame clock samples only the latest
+// screen origin, independent of how many trackpad events arrived in between.
+fn bank(mut s: Session, mut m: Motion, x: f64, y: f64, reduce: bool) -> bool {
+    let dx = x - m.screen_x
+    let dy = y - m.screen_y
+    m.screen_x = x
+    m.screen_y = y
+    if reduce || (dx == 0.0 && dy == 0.0) { return false }
+    drag(mut s, dx, -dy)
+    true
+}
+
 fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Session, src: [u8], mut pixels: [u8], probe: bool) needs { Desktop, std.sys.Stdio } {
     let mode = text_object(c"kCFRunLoopDefaultMode")
     let process = Desktop.process(Desktop.processes())
     let workspace = Desktop.space(Desktop.spaces())
+    let events = Desktop.events()
     let m = Motion {}
     let last: f64 = Desktop.seconds(process)
     let began = last
@@ -45,7 +60,6 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
     while running {
         let pool = Desktop.make(Desktop.pool())
         let now = Desktop.seconds(process)
-        let reduce = Desktop.reduced(workspace)
         if probe && !injected && now-began>0.55 {
             for i in 0..6 {
                 let t = i.to_f64()
@@ -54,9 +68,12 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
             injected = true
         }
         if probe && !moved && now-began>1.42 {
-            post_pointer(app,win,1,105.0,104.0,now)
-            post_pointer(app,win,6,146.0,111.0,now+0.01)
-            post_pointer(app,win,2,105.0,104.0,now+0.02)
+            // An application-local event cannot create an OS drag session. Simulate
+            // the resulting change in window position for the motion sampler.
+            m.screen_x = origin.x
+            m.screen_y = origin.y
+            m.dragging = true
+            Desktop.position_window(win,xy(origin.x+41.0,origin.y+7.0))
             moved = true
         }
         if probe && now-began>5.0 {
@@ -65,11 +82,10 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
             let dy = rect.y-origin.y
             std.sys.Stdio.eprintln("frames $frames, peak tilt $peak, settled ${!m.active}, drag ($dx,$dy)")
             assert std.f64.abs(dx-41.0)<1.0 && std.f64.abs(dy-7.0)<1.0
-            assert !m.active && (reduce || (wetted && peak>0.01))
+            assert !m.active && (Desktop.reduced(workspace) || (wetted && peak>0.01))
             running = false
         }
-        // Sleep in the event queue whenever the glass is still.
-        let due = if m.active || probe {
+        let due = if m.dragging || m.active || probe {
             Desktop.after(Desktop.dates(),std.num.max(0.0,period-(now-last)))
         } else {
             Desktop.future(Desktop.dates())
@@ -79,25 +95,17 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
             if kind==3 || (kind==10 && Desktop.key(e)==53) {
                 running = false
             } else if kind==1 {
-                let p = Desktop.position(e)
-                m.dragging = true
-                m.x = p.x
-                m.y = p.y
-                m.last = 0.0
-            } else if kind==2 {
-                m.dragging = false
-            } else if kind==6 && m.dragging {
-                let p = Desktop.position(e)
                 let rect = Desktop.bounds(win)
-                let dx = p.x-m.x
-                let dy = p.y-m.y
-                Desktop.position_window(win,xy(rect.x+dx,rect.y+dy))
-                if !reduce {
-                    drag(mut s,dx,-dy)
-                    if !m.active { last = now }
-                    m.active = true
-                }
-            } else if kind==5 && !reduce {
+                m.screen_x = rect.x
+                m.screen_y = rect.y
+                m.dragging = true
+                m.last = 0.0
+                if !m.active { last = now }
+                Desktop.begin_drag(win,e)
+            } else if kind==2 || kind==6 {
+                // Do not replay queued positions. A release can be swallowed by macOS.
+                let _ = kind
+            } else if kind==5 && !m.dragging && !Desktop.reduced(workspace) {
                 let p = Desktop.position(e)
                 if stir(mut s,mut m,p.x,232.0-p.y,Desktop.stamp(e)) {
                     if !m.active { last = now }
@@ -109,17 +117,38 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
             }
         }
         let stamp = Desktop.seconds(process)
-        if m.active && (reduce || stamp-last>=period) {
-            m.active = step(mut s,stamp-last,reduce)
-            peak = std.num.max(peak,std.f64.abs(s.slope))
-            draw_vessel(s,src,mut pixels,view,mask)
-            Desktop.display(win)
-            frames += 1
+        if (m.active || m.dragging) && stamp-last>=period {
+            let reduce = Desktop.reduced(workspace)
+            if m.dragging {
+                let rect = Desktop.bounds(win)
+                if bank(mut s,mut m,rect.x,rect.y,reduce) { m.active = true }
+                m.dragging = (Desktop.buttons(events) & 1) != 0
+            }
+            if m.active {
+                m.active = step(mut s,stamp-last,reduce)
+                peak = std.num.max(peak,std.f64.abs(s.slope))
+                draw_vessel(s,src,mut pixels,view,mask)
+                Desktop.display(win)
+                frames += 1
+            }
             last = stamp
         }
         Desktop.refresh(app)
         Desktop.drain(pool)
     }
+}
+
+test "one drag sample uses the latest screen origin and stops forcing at rest" {
+    let s = Session { fill:0.71 }
+    let m = Motion { screen_x:150.0, screen_y:85.0 }
+    assert bank(mut s,mut m,175.0,93.0,false)
+    let impulse = s.speed
+    assert impulse < 0.0
+    assert !bank(mut s,mut m,175.0,93.0,false)
+    assert s.speed == impulse
+    assert !bank(mut s,mut m,251.0,90.0,true)
+    assert bank(mut s,mut m,241.0,90.0,false)
+    assert s.speed > impulse
 }
 
 test "pointer motion starts inside the liquid and settles at the reference surface" {

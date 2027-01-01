@@ -30,4 +30,4 @@ Right-click to quit. Standalone runs use a different bundle ID from the released
 "$app/Contents/MacOS/PulpBlood" --probe
 ```
 
-The probe launches a real window, checks its transparency flag and posts pointer and drag events to its own queue. It checks the window displacement and the return to equilibrium, then exits. With Reduce Motion enabled it checks the displacement and allows a still liquid surface. The window can move 41 points right and 7 points up during this test.
+The probe launches a real window, checks its transparency flag and posts a pointer sweep to its own queue and moves the window to test the drag response. It checks the window displacement and the return to equilibrium, then exits. With Reduce Motion enabled it checks the displacement and allows a still liquid surface. The window can move 41 points right and 7 points up during this test.

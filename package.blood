@@ -5,7 +5,7 @@ Package {
     ffi: Ffi {
         symbols: [
             "release", "setAcceptsMouseMovedEvents:", "activateIgnoringOtherApps:", "isOpaque", "isVisible", "windowNumber", "orderOut:",
-            "NSDate", "dateWithTimeIntervalSinceNow:", "distantFuture", "nextEventMatchingMask:untilDate:inMode:dequeue:", "sendEvent:", "updateWindows", "type", "locationInWindow", "timestamp", "keyCode", "setFrameOrigin:", "NSEvent", "frame", "displayIfNeeded", "NSProcessInfo", "processInfo", "systemUptime", "NSWorkspace", "sharedWorkspace", "accessibilityDisplayShouldReduceMotion", "postEvent:atStart:", "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
+            "NSDate", "dateWithTimeIntervalSinceNow:", "distantFuture", "nextEventMatchingMask:untilDate:inMode:dequeue:", "sendEvent:", "updateWindows", "type", "locationInWindow", "timestamp", "keyCode", "setFrameOrigin:", "performWindowDragWithEvent:", "pressedMouseButtons", "NSEvent", "frame", "displayIfNeeded", "NSProcessInfo", "processInfo", "systemUptime", "NSWorkspace", "sharedWorkspace", "accessibilityDisplayShouldReduceMotion", "postEvent:atStart:", "mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
             "NSApplication", "NSWindow", "NSColor", "sharedApplication",
             "setActivationPolicy:", "finishLaunching", "alloc", "initWithContentRect:styleMask:backing:defer:",
             "clearColor", "setOpaque:", "setBackgroundColor:", "setHasShadow:", "center",

@@ -82,6 +82,8 @@ extern service Desktop {
     @objc("locationInWindow") fn position(event: Handle) -> XY
     @objc("timestamp") fn stamp(event: Handle) -> f64
     @objc("keyCode") fn key(event: Handle) -> u16
+    @objc("performWindowDragWithEvent:") fn begin_drag(win: Handle, down: Handle)
+    @objc("pressedMouseButtons") fn buttons(cls: Handle) -> u64
     @objc("setFrameOrigin:") fn position_window(win: Handle, move pt: XY)
     @objc_class("NSEvent") fn events() -> Handle
     @objc("frame") fn bounds(obj: Handle) -> BoxRect
