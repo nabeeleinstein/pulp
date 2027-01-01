@@ -1,0 +1,131 @@
+namespace pulp
+
+// Bubbles that rise for as long as a session runs. The window server moves them
+// at a modest rate, so the app can sleep between changes of level.
+struct Froth {
+    pool: Handle
+    beads: Vec<Handle>
+    top: f64 = -1.0
+    lively: bool = false
+}
+
+@repr(C) @derive(Copy)
+struct Pace { low: f32, high: f32, ideal: f32 }
+
+fn swarm() -> u64 { 18 }
+
+// Repeatable scatter between 0 and 1.
+fn scatter(n: u64, salt: f64) -> f64 {
+    let v=std.f64.sin(n.to_f64()*12.9898+salt*78.233)*43758.5453
+    v-std.f64.floor(v)
+}
+
+fn froth(view: Handle) -> Froth needs { Desktop } {
+    let pool=Desktop.make(Desktop.layers())
+    Desktop.clip_layer(pool,true)
+    let image=bubble_picture()
+    let beads: Vec<Handle>=Vec.new()
+    for n in 0..swarm() {
+        let bead=Desktop.make(Desktop.layers())
+        // Mostly fine beads, with a larger one now and then.
+        let size=1.5+1.7*scatter(n,1.0)+if n%6==0 { 2.0 } else { 0.0 }
+        Desktop.layer_picture(bead,image)
+        Desktop.layout_layer(bead,BoxRect { x:-20.0,y:-20.0,w:size,h:size })
+        Desktop.add_layer(pool,bead)
+        beads.push(bead)
+    }
+    Desktop.add_layer(Desktop.layer(view),pool)
+    Froth { pool:pool, beads:beads }
+}
+
+// Each bead climbs at its own speed, larger ones faster, and starts mid-journey.
+fn set_rising(f: Froth) needs { Desktop } {
+    for n in 0..f.beads.len() {
+        let x=113.0+(scatter(n,2.0)-0.5)*126.0
+        let lean=(x-113.0)*0.22+(scatter(n,3.0)-0.5)*9.0
+        let time=(if n%6==0 { 6.5 } else { 10.0 })+4.5*scatter(n,4.0)
+        let climb=Desktop.motion(Desktop.motions(),text_object(c"position"))
+        Desktop.motion_from(climb,Desktop.point_value(Desktop.values(),xy(x,-5.0)))
+        Desktop.motion_to(climb,Desktop.point_value(Desktop.values(),xy(x+lean,106.0)))
+        Desktop.motion_time(climb,time)
+        Desktop.motion_start(climb,time*scatter(n,5.0))
+        Desktop.motion_repeat(climb,1000000.0)
+        Desktop.motion_pace(climb,Pace { low:15.0,high:24.0,ideal:20.0 })
+        Desktop.animate(f.beads[n],climb,text_object(c"climb"))
+    }
+}
+
+// A 32 pixel glass bead: thin rim, soft body and one highlight.
+fn bubble_picture() -> Handle needs { Desktop } {
+    let rep=Desktop.pixels(Desktop.alloc(Desktop.bitmap()),0,32,32,8,4,true,false,text_object(c"NSDeviceRGBColorSpace"),0,128,32)
+    let out: Vec<u8>=Vec.filled(32*32*4,0)
+    for row in 0..32 {
+        for col in 0..32 {
+            let x=col.to_f64()-15.5
+            let y=row.to_f64()-15.5
+            let d=std.f64.sqrt(x*x+y*y)
+            let rim=unit(1.0-std.f64.abs(d-12.0)/2.6)*(0.62-0.018*(x+y))
+            let gx=x+4.5
+            let gy=y+4.5
+            let spark=unit(1.0-std.f64.sqrt(gx*gx+gy*gy)/4.2)
+            let a=unit(rim+spark*0.9+unit((12.0-d)/3.0)*0.10)
+            let p=(row*32+col)*4
+            out[p]=byte(a*255.0)
+            out[p+1]=byte(a*214.0)
+            out[p+2]=byte(a*206.0)
+            out[p+3]=byte(a*255.0)
+        }
+    }
+    let _=Desktop.transfer(Desktop.destination(rep),out.view_of(),out.len())
+    let image=Desktop.picture(rep)
+    Desktop.release(rep)
+    image
+}
+
+// Keep the bubbles below the front lip of the liquid. It clips each one as it pops.
+fn tend(mut f: Froth, s: Session, lively: bool) needs { Desktop } {
+    let level=height(s.fill)+34.0+std.f64.abs(s.slope)*190.0
+    let top=if s.fill<0.03 { 0.0 } else { std.num.max(0.0,(868.0-level)/4.49) }
+    if std.f64.abs(top-f.top)>0.05 {
+        f.top=top
+        Desktop.no_fades(Desktop.transactions(),true)
+        Desktop.layout_layer(f.pool,BoxRect { x:12.0,y:38.8,w:226.0,h:top })
+    }
+    if lively!=f.lively {
+        f.lively=lively
+        if lively { set_rising(f) } else {
+            for n in 0..f.beads.len() { Desktop.still_layer(f.beads[n]) }
+        }
+    }
+}
+
+// The artwork has bubbles painted into it. Fill each from the glass around it so
+// that only moving bubbles remain.
+fn heal(mut px: [u8]) {
+    let spots:[u64]=[126,300,6, 220,344,6, 302,384,6, 419,328,6, 362,347,4, 197,316,4, 313,293,3, 433,279,3, 246,364,3, 135,348,3]
+    for n in 0..(spots.len()/3) {
+        let cx=spots[n*3]
+        let cy=spots[n*3+1]
+        let r=spots[n*3+2]
+        for dy in 0..(2*r+1) {
+            for dx in 0..(2*r+1) {
+                let u=dx.to_f64()/(2*r).to_f64()
+                let v=dy.to_f64()/(2*r).to_f64()
+                let row=cy-r+dy
+                let col=cx-r+dx
+                for c in 0..3 {
+                    let across=mix(px[(row*561+cx-r-1)*4+c].to_f64(),px[(row*561+cx+r+1)*4+c].to_f64(),u)
+                    let down=mix(px[((cy-r-1)*561+col)*4+c].to_f64(),px[((cy+r+1)*561+col)*4+c].to_f64(),v)
+                    px[(row*561+col)*4+c]=byte((across+down)*0.5)
+                }
+            }
+        }
+    }
+}
+
+test "painted bubbles are filled from their surroundings" {
+    let px: Vec<u8>=Vec.filled(561*521*4,90)
+    px[(344*561+220)*4]=250
+    heal(mut px.view_of_mut())
+    assert px[(344*561+220)*4]==90
+}

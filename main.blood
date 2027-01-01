@@ -17,7 +17,7 @@ pub struct Session {
     pub ripple: f64 = 0.0
     pub fill: f64 = 1.0
     pub wake_x: f64 = 0.0
-    pub wake_age: f64 = 0.0
+    pub wake_y: f64 = 0.0
     pub wake_power: f64 = 0.0
     pub focus: i64 = 1500
     pub short_break: i64 = 300
@@ -113,7 +113,6 @@ pub fn step(mut s: Session, dt: f64, reduce: bool) -> bool {
         s.crest += s.crest_speed*h
         s.ripple *= 1.0 - 4.0 * h
     }
-    s.wake_age += 4.0 * h
     s.wake_power *= 1.0 - 7.8*h
     s.wake_vertical *= 1.0 - 7.8*h
     if reduce || std.f64.abs(s.crest) + std.f64.abs(s.crest_speed)*0.1 + std.f64.abs(s.wake_vertical) + std.f64.abs(s.wake_power) + std.f64.abs(s.speed) + std.f64.abs(s.slope) * 10.0 + std.f64.abs(s.ripple) < 0.006 {
@@ -152,13 +151,14 @@ pub fn sweep(mut s: Session, x: f64, y: f64, vx: f64, vy: f64, dt: f64) -> bool 
     let arm = side/460.0
     let impulse = std.num.clamp(dt,0.001,0.045)*unit(s.fill*5.0)
     let blend = unit(impulse*24.0)
-    s.wake_x = if std.f64.abs(s.wake_power)+std.f64.abs(s.wake_vertical)<0.02 { x } else { s.wake_x+(x-s.wake_x)*blend }
-    s.wake_age = 0.0
+    let fresh = std.f64.abs(s.wake_power)+std.f64.abs(s.wake_vertical)<0.02
+    s.wake_x = if fresh { x } else { s.wake_x+(x-s.wake_x)*0.55 }
+    s.wake_y = if fresh { y } else { s.wake_y+(y-s.wake_y)*0.55 }
     s.wake_power += (push-s.wake_power)*blend
     s.wake_vertical += (dip-s.wake_vertical)*blend
-    // First mode banks the whole vessel. The next lifts the shoulders or centre.
-    s.speed = std.num.clamp(s.speed+impulse*(push-dip*arm)*19.0,-2.65,2.65)
-    s.crest_speed = std.num.clamp(s.crest_speed+impulse*(dip*(1.0-2.0*arm*arm)+push*arm)*110.0,-14.0,14.0)
+    // Only a little of a stroke rocks the whole vessel. Local waves carry the rest.
+    s.speed = std.num.clamp(s.speed+impulse*(push-dip*arm)*6.5,-2.65,2.65)
+    s.crest_speed = std.num.clamp(s.crest_speed+impulse*(dip*(1.0-2.0*arm*arm)+push*arm)*36.0,-14.0,14.0)
     true
 }
 
@@ -192,7 +192,7 @@ test "sweep direction and rebound" {
         assert sweep(mut s,550.0,580.0,680.0,0.0,0.016)
         assert step(mut s,0.016,false)
     }
-    assert s.slope > 0.11
+    assert s.slope > 0.03
     for _ in 0..22 { let _ = step(mut s,0.016,false) }
     assert s.slope < 0.0
     for _ in 0..250 { let _ = step(mut s,0.016,false) }
@@ -213,7 +213,7 @@ test "continuous base wraps without wrapping duration" {
     assert s.angle == 89.0
 }
 
-// One brief invitation after a duration edit. Starting a session cancels it.
+// One invitation: 3.2 seconds of movement. It repeats until a chosen time is started or reset.
 pub fn lift(seconds: f64) -> f64 {
     if seconds <= 0.0 || seconds >= 3.2 { return 0.0 }
     let enter = unit(seconds/0.31)

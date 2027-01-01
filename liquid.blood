@@ -10,9 +10,12 @@ struct Motion {
     screen_y: f64 = 0.0
     dragging: bool = false
     active: bool = false
+    // Smoothed window velocity, in points per second.
+    vx: f64 = 0.0
+    vy: f64 = 0.0
 }
 
-fn stir(mut s: Session, mut m: Motion, x: f64, y: f64, stamp: f64) -> bool {
+fn stir(mut s: Session, mut w: Water, mut m: Motion, x: f64, y: f64, stamp: f64) -> bool {
     let dt = stamp - m.last
     let vx = (x-m.x)/std.num.max(0.001,dt)
     let vy = (y-m.y)/std.num.max(0.001,dt)
@@ -20,7 +23,9 @@ fn stir(mut s: Session, mut m: Motion, x: f64, y: f64, stamp: f64) -> bool {
     m.y = y
     m.last = stamp
     if dt <= 0.0 || dt > 0.15 { return false }
-    sweep(mut s, x*4.488, y*4.49, vx, vy, dt)
+    let inside=sweep(mut s, x*4.488, y*4.49, vx, vy, dt)
+    if inside { poke(mut w,s,x*4.488,y*4.49,vx*4.488,vy*4.49,dt) }
+    inside
 }
 
 // The probe feeds this application's own queue. It never moves the system cursor.
@@ -31,17 +36,25 @@ fn post_pointer(app:Handle,win:Handle,kind:u64,x:f64,y:f64,time:f64) needs { Des
 
 // The Window Server owns positioning. The frame clock samples only the latest
 // screen origin, independent of how many trackpad events arrived in between.
-fn bank(mut s: Session, mut m: Motion, x: f64, y: f64, reduce: bool) -> bool {
-    let dx = x - m.screen_x
-    let dy = y - m.screen_y
+// Liquid only notices changes of speed: it lags as the glass sets off, levels out
+// on a steady move and surges on when the glass stops.
+fn bank(mut s: Session, mut w: Water, mut m: Motion, x: f64, y: f64, dt: f64, reduce: bool) -> bool {
+    let time=std.num.clamp(dt,0.004,0.05)
+    let ease=1.0-std.f64.exp(-time/0.034)
+    let dvx=((x-m.screen_x)/time-m.vx)*ease
+    let dvy=((y-m.screen_y)/time-m.vy)*ease
     m.screen_x = x
     m.screen_y = y
-    if reduce || (dx == 0.0 && dy == 0.0) { return false }
-    drag(mut s, dx, -dy)
+    m.vx+=dvx
+    m.vy+=dvy
+    if reduce { m.vx=0.0; m.vy=0.0; return false }
+    if std.f64.abs(m.vx)+std.f64.abs(m.vy)+std.f64.abs(dvx)+std.f64.abs(dvy)<1.5 { m.vx=0.0; m.vy=0.0; return false }
+    drag(mut s, dvx*0.042, -dvy*0.042)
+    shove(mut w, s, dvx, -dvy)
     true
 }
 
-fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: Handle, mut s: Session, src: [u8], mut pixels: [u8], probe: bool, buttons_test: bool,direct_settings:bool) needs { Desktop, Launch, std.sys.Stdio } {
+fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art: Art, mut s: Session, probe: bool, buttons_test: bool,direct_settings:bool) needs { Desktop, Launch, std.sys.Stdio } {
     let root=Desktop.parent(view)
     let area=Desktop.tracking_zone(Desktop.alloc(Desktop.zones()),BoxRect {x:0.0,y:0.0,w:250.0,h:274.0},131,root,.None)
     Desktop.track_area(root,area)
@@ -57,8 +70,6 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
     let settings_button=control(root,listener,18,c"Settings",BoxRect {x:202.0,y:5.0,w:46.0,h:44.0})
     let sound_button=control(root,listener,37,c"Sound",BoxRect {x:1.0,y:228.0,w:46.0,h:46.0})
     let frost_button=control(root,listener,12,c"Frost",BoxRect {x:202.0,y:228.0,w:46.0,h:46.0})
-    tip_zone(root,c"Drag to move · Sweep to stir · Right-click for options",BoxRect {x:15.0,y:104.0,w:220.0,h:85.0})
-    tip_zone(root,c"Drag or scroll to set minutes · Shift for seconds",BoxRect {x:40.0,y:56.0,w:170.0,h:37.0})
     Desktop.hint_view(clock,text_object(c"Click to type minutes or m:ss"))
     Desktop.hint_view(sound_button,text_object(c"Toggle focus audio"))
     Desktop.hint_view(frost_button,text_object(c"Toggle frost"))
@@ -66,7 +77,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
     let frozen=false
     let ripples=preference(c"dry",0)==0
     let haptics=preference(c"noHaptic",0)==0
-    let break_label=caption(root,c"",51.0,0.5,148.0,10.0)
+    let break_label=caption(root,c"",51.0,0.0,148.0,4.0)
     Desktop.style(break_label,rounded(10.0))
     Desktop.hidden(break_label,true)
     let shortcut=!probe && !buttons_test && install_frost_key()
@@ -81,7 +92,10 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
     let circular=false
     let bearing:f64=0.0
     let last_click:f64=0.0
-    let invite:f64= -4.0
+    // A time has been chosen and the session has not begun.
+    let waiting=false
+    let inviting=false
+    let crown_layer=leaf_layer(view,art)
     let stem_down=false
     let brown=clip(c"Brown")
     let white=clip(c"White")
@@ -130,6 +144,14 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
     let workspace = Desktop.space(Desktop.spaces())
     let events = Desktop.events()
     let m = Motion {}
+    let water=still()
+    let foam=froth(view)
+    let painted: f64= -1000.0
+    let menu_at=xy(210.0,42.0)
+    let inside=false
+    let touched: f64=0.0
+    let link=frame_link(root,listener)
+    let linked=false
     let last: f64 = Desktop.seconds(process)
     let began = last
     let origin = Desktop.bounds(win)
@@ -142,7 +164,6 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
     let running = true
     let test_limit=began+40.0
     let next_step=began+0.28
-    let period: f64 = 1.0/45.0
     while running {
         let pool = Desktop.make(Desktop.pool())
         let command:i64=0
@@ -309,7 +330,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
             if stage==52 { post_pointer(app,win,5,24.0,28.0,now) }
             if stage==53 {
                 assert visible
-                if !Desktop.reduced(workspace) { assert s.stem_offset>2.0 }
+                if !Desktop.reduced(workspace) { assert art.afloat }
                 activate_at(root,24.0,28.0,4)
             }
             if stage==56 {
@@ -338,7 +359,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
             }
             if stage==61 {
                 assert s.every==3 && s.automatic==1
-                assert s.stem_offset==0.0
+                assert s.stem_offset==0.0 && !art.afloat
                 assert s.phase==0 && s.rest==0 && s.duration==s.focus
                 assert top==original_top
                 std.sys.Stdio.eprintln("PASS guide, focus and breaks form, validation, short and long break labels, AppKit hit tests, start, pause, reset, frost, sound, settings, right-click, five audio assets, sliders, hide/show, pin, typed duration, stem lift")
@@ -387,10 +408,18 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
             running = false
         }
         let in_sight=probe || buttons_test || (Desktop.visible(win) && (Desktop.occlusion(win) & 2)!=0)
-        let due = if m.dragging || (in_sight && (m.active || now-invite<3.2 || s.stem_offset!=0.0 || dial.springing)) || probe {
-            Desktop.after(Desktop.dates(),std.num.max(0.0,period-(now-last)))
+        let due = if m.dragging || (in_sight && (m.active || s.stem_offset!=0.0 || dial.springing || pouring(s))) || probe {
+            // The display link normally wakes the loop first.
+            Desktop.after(Desktop.dates(),0.03)
+        } else if inside {
+            Desktop.after(Desktop.dates(),if now-touched<1.5 {0.03} else {0.1})
         } else {
-            if command!=0 || sync_source || buttons_test || controls || visible || (in_sight && s.phase==1 && s.rising) { Desktop.after(Desktop.dates(),0.08) } else if s.phase==1 || noise { Desktop.after(Desktop.dates(),0.5) } else { Desktop.future(Desktop.dates()) }
+            if command!=0 || sync_source || buttons_test || controls || visible { Desktop.after(Desktop.dates(),0.05) } else if s.phase==1 { Desktop.after(Desktop.dates(),next_change(s,in_sight)) } else if noise { Desktop.after(Desktop.dates(),0.5) } else { Desktop.future(Desktop.dates()) }
+        }
+        let lively=(m.dragging || (in_sight && (m.active || s.stem_offset!=0.0 || dial.springing || pouring(s) || (inside && now-touched<1.5))) || probe)
+        if lively!=linked {
+            linked=lively
+            Desktop.rest_link(link,!lively)
         }
         if Desktop.next(app,std.u64.MAX,due,mode,true) is .Some(e) {
             let kind = Desktop.kind(e)
@@ -398,8 +427,12 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                 Desktop.deliver(app,e)
                 // Secondary click shares the menu with the ellipsis.
             } else if kind==3 {
+                menu_at=Desktop.position(e)
                 command=18
                 controls = true
+            } else if kind==15 && Launch.tag(e)==1702 {
+                // A display refresh. Drawing happens below.
+                let _ = kind
             } else if kind==15 && Launch.tag(e)==1701 {
                 command = Launch.action(e)
                 payload=Launch.seconds(e)
@@ -522,23 +555,40 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                 // Do not replay queued positions. A release can be swallowed by macOS.
                 let _ = kind
             } else if kind==9 {
-                controls=false
-                m.last=0.0
+                // Tips and cursor areas report exits too. Only the real pointer decides.
+                if !probe && !buttons_test { inside=over_window(Desktop.local_mouse(win)) }
                 Desktop.deliver(app,e)
             } else if (kind==5 || kind==8) && !m.dragging {
-                // Tips and cursor areas are AppKit's. It needs to see the pointer too.
                 Desktop.deliver(app,e)
-                let p = Desktop.position(e)
-                controls=probe || buttons_test || ((p.y<61.0 || p.y>213.0) && (p.x<62.0 || p.x>188.0))
-                if ripples && !Desktop.reduced(workspace) && stir(mut s,mut m,p.x,274.0-p.y,Desktop.stamp(e)) {
-                    if !m.active { last = now }
-                    m.active = true
-                    wetted = true
+                if probe || buttons_test {
+                    let p = Desktop.position(e)
+                    controls=true
+                    if stir(mut s,mut water,mut m,p.x,274.0-p.y,Desktop.stamp(e)) {
+                        m.active = true
+                        wetted = true
+                    }
+                } else if !inside {
+                    inside=true
+                    touched=now
+                    m.last=0.0
                 }
             } else {
                 Desktop.deliver(app,e)
             }
         }
+        if inside && !probe && !buttons_test {
+            // Read the pointer once a frame instead of replaying its event queue.
+            let p=Desktop.local_mouse(win)
+            let at=Desktop.seconds(process)
+            inside=over_window(p)
+            controls=inside && near_corner(p)
+            if p.x!=m.x || 274.0-p.y!=m.y {
+                touched=at
+                if at-m.last>=0.006 && ripples && !turning && !m.dragging && !editing && !Desktop.reduced(workspace) {
+                    if stir(mut s,mut water,mut m,p.x,274.0-p.y,at) { m.active=true }
+                }
+            }
+        } else if !probe && !buttons_test { controls=false }
         if controls!=visible {
             Desktop.hidden(reset_button,!controls)
             Desktop.hidden(settings_button,!controls)
@@ -556,7 +606,6 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
             }
         }
         if command==38 || (command==19 && !frozen) {
-            invite= -4.0
             Desktop.hide(win,.None)
             controls=false
             if frozen { command=19 }
@@ -602,7 +651,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
             editing=false
         }
         if command==37 { command=if armed || noise {7} else {6} }
-        if command==18 && !probe { settings(root,listener,s,prefs,buttons_test) }
+        if command==18 && !probe { settings(root,listener,s,prefs,buttons_test,menu_at); menu_at=xy(210.0,42.0) }
         if command==31 || command==32 {
             let update=command==32 || custom_station()
             if update {
@@ -626,7 +675,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
         if command==27 {
             controls=false
             Desktop.activate(app,true)
-            if help is .None { help = .Some(make_guide(win,listener,mask,src,mut pixels)); m.active=true }
+            if help is .None { help = .Some(make_guide(win,listener,mut art)); m.active=true }
             if help is .Some(panel) { Desktop.front(panel,.None) }
         }
         if command==45 || command==19 {
@@ -756,10 +805,22 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                     Desktop.level(win,if top {3} else {0})
                 }
             }
-            if old_duration!=s.duration && s.phase==0 && s.duration>60 && action==0 && !Desktop.reduced(workspace) { invite=stamp }
-            if action!=0 || s.phase!=0 || s.duration<=60 || Desktop.reduced(workspace) { invite= -4.0 }
-            let height=if Desktop.reduced(workspace) {0.0} else if stem_down { -2.5 } else {lift(stamp-invite)}
-            if s.stem_offset!=height { s.stem_offset=height; m.active=true }
+            let chosen=old_duration!=s.duration
+            if chosen { waiting=true }
+            if action!=0 || s.phase!=0 || s.duration==0 || Desktop.reduced(workspace) { waiting=false }
+            let press=if stem_down && !Desktop.reduced(workspace) { -2.5 } else { 0.0 }
+            if s.stem_offset!=press { s.stem_offset=press; m.active=true }
+            let floating=waiting && !stem_down
+            if floating!=art.afloat {
+                art.afloat=floating
+                m.active=true
+                Desktop.no_fades(Desktop.transactions(),true)
+                Desktop.hidden(crown_layer,!floating)
+                if !floating { Desktop.still_layer(crown_layer) }
+            }
+            // Window order changes drop animations, so begin again on return.
+            if floating && (chosen || (in_sight && !inviting)) { beckon(crown_layer) }
+            inviting=floating && in_sight
             if action==3 { dial=Dial { initial:s.duration }; m.active=true }
             if before!=s.phase || rest_before!=s.rest { sync_source=true; refresh_menu=true }
             if cues && !muted && (before!=s.phase || rest_before!=s.rest) {
@@ -770,30 +831,33 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                 digits(clock,shown)
                 timer_title(Launch.bar_button(status),shown,s.phase==1 || s.phase==2)
                 Desktop.hidden(break_label,s.rest==0)
-                Desktop.layout(clock,BoxRect {x:31.0,y:if s.rest==0 {6.0} else {12.5},w:188.0,h:43.0})
                 break_text(break_label,s.rest)
                 Launch.tip(Launch.bar_button(status),text_object(if s.rest==2 {c"Long break"} else if s.rest==1 {c"Short break"} else {c"Focus"}))
                 previous=shown
-                m.active=true
+                if action!=0 || rest_before!=s.rest || before!=s.phase || s.phase!=1 { m.active=true }
             }
-            if in_sight && s.phase==1 && s.rising && stamp-last>=0.08 { m.active=true }
+            if in_sight && (pouring(s) || std.f64.abs(height(s.fill)-painted)>=0.7) { m.active=true }
+            tend(mut foam,s,in_sight && s.phase==1 && s.rising)
         }
-        if (in_sight || m.dragging) && (m.active || m.dragging || dial.springing) && stamp-last>=period {
+        if (in_sight || m.dragging) && (m.active || m.dragging || dial.springing) && stamp-last>=0.011 {
             let reduce = Desktop.reduced(workspace)
             if dial.springing {
                 recoil(mut s,mut dial,stamp,reduce)
                 m.active=true
             }
-            if m.dragging {
+            if m.dragging || m.vx!=0.0 || m.vy!=0.0 {
 
                 let rect = Desktop.bounds(win)
-                if bank(mut s,mut m,rect.x,rect.y,reduce) { m.active = true }
-                m.dragging = (Desktop.buttons(events) & 1) != 0
+                if bank(mut s,mut water,mut m,rect.x,rect.y,stamp-last,reduce) { m.active = true }
+                m.dragging = m.dragging && (Desktop.buttons(events) & 1) != 0
             }
             if m.active {
-                m.active = step(mut s,stamp-last,reduce)
+                let rocking=step(mut s,stamp-last,reduce)
+                let waves=flow(mut water,s,stamp-last,pouring(s),reduce)
+                m.active = rocking || waves || m.vx!=0.0 || m.vy!=0.0
                 peak = std.num.max(peak,std.f64.abs(s.slope))
-                draw_vessel(s,src,mut pixels,view,mask)
+                draw_vessel(s,water,mut art,view)
+                painted=height(s.fill)
                 Desktop.display(win)
                 frames += 1
             }
@@ -801,36 +865,72 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
         }
         Desktop.refresh(app)
         Desktop.drain(pool)
-        if !probe && !buttons_test && controls {
-            let point=Desktop.local_mouse(win)
-            controls=(point.y<61.0 || point.y>213.0) && (point.x<62.0 || point.x>188.0) && point.x>=0.0 && point.x<=250.0 && point.y>=0.0 && point.y<=274.0
-        }
     }
+    Desktop.end_link(link)
 }
 
-test "one drag sample uses the latest screen origin and stops forcing at rest" {
+fn over_window(p: XY) -> bool { p.x>=0.0 && p.x<=250.0 && p.y>=0.0 && p.y<=274.0 }
+fn near_corner(p: XY) -> bool { (p.y<61.0 || p.y>213.0) && (p.x<62.0 || p.x>188.0) }
+
+// Seconds until the clock ticks or the surface has dropped enough to see.
+fn next_change(s: Session, in_sight: bool) -> f64 {
+    let tick=((s.left-1)%1000+1).to_f64()/1000.0+0.002
+    if !in_sight { return tick }
+    std.num.min(tick,std.num.max(0.03,s.duration.to_f64()*0.0015))
+}
+
+test "a long session sleeps between ticks and a short one keeps moving" {
+    assert next_change(Session { phase:1, left:1400500 },true)>0.49
+    assert next_change(Session { phase:1, left:1400000 },true)>0.99
+    assert next_change(Session { phase:1, duration:10, left:9500 },true)<0.04
+}
+
+// True while the liquid is still being poured into the glass.
+fn pouring(s: Session) -> bool {
+    s.phase==1 && s.rising && s.duration*1000-s.left<(if s.rest==0 {1000} else {3080})
+}
+
+test "every corner control has a hover area and the glass does not" {
+    assert near_corner(xy(24.0,28.0)) && near_corner(xy(226.0,28.0))
+    assert near_corner(xy(24.0,254.0)) && near_corner(xy(226.0,254.0))
+    assert !near_corner(xy(125.0,140.0)) && !over_window(xy(-1.0,20.0))
+}
+
+test "pouring lasts only for the opening of a session" {
+    assert !pouring(Session {})
+    assert pouring(Session { phase:1, rising:true, left:1499500 })
+    assert !pouring(Session { phase:1, rising:true, left:1490000 })
+}
+
+test "liquid lags, levels out on a steady drag and surges at the stop" {
     let s = Session { fill:0.71 }
-    let m = Motion { screen_x:150.0, screen_y:85.0 }
-    assert bank(mut s,mut m,175.0,93.0,false)
-    let impulse = s.speed
-    assert impulse < 0.0
-    assert !bank(mut s,mut m,175.0,93.0,false)
-    assert s.speed == impulse
-    assert !bank(mut s,mut m,251.0,90.0,true)
-    assert bank(mut s,mut m,241.0,90.0,false)
-    assert s.speed > impulse
+    let w = still()
+    let m = Motion {}
+    let x: f64 = 0.0
+    assert bank(mut s,mut w,mut m,12.0,0.0,0.016,false)
+    assert s.speed < 0.0 && w.v[0] > 0.0
+    x = 12.0
+    for _ in 0..40 { x += 12.0; let _ = bank(mut s,mut w,mut m,x,0.0,0.016,false) }
+    let steady = s.speed
+    x += 12.0
+    let _ = bank(mut s,mut w,mut m,x,0.0,0.016,false)
+    assert std.f64.abs(s.speed-steady)<0.001
+    let _ = bank(mut s,mut w,mut m,x,0.0,0.016,false)
+    assert s.speed > steady
+    assert !bank(mut s,mut w,mut m,x+50.0,0.0,0.016,true)
 }
 
 test "pointer motion starts inside the liquid and settles at the reference surface" {
     let s = Session { fill:0.71 }
     let m = Motion {}
-    assert !stir(mut s,mut m,62.0,138.0,1.0)
-    assert stir(mut s,mut m,96.0,138.0,1.024)
+    let w = still()
+    assert !stir(mut s,mut w,mut m,62.0,138.0,1.0)
+    assert stir(mut s,mut w,mut m,96.0,138.0,1.024)
     assert step(mut s,0.022,false)
     assert s.slope != 0.0
     for _ in 0..240 { let _ = step(mut s,0.022,false) }
     assert s.slope==0.0 && s.crest==0.0 && s.wake_power==0.0
-    assert !stir(mut s,mut m,20.0,40.0,8.0)
+    assert !stir(mut s,mut w,mut m,20.0,40.0,8.0)
 }
 
 fn audition(clip:Option<Handle>) needs { Desktop } {

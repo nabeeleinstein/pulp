@@ -165,6 +165,41 @@ extern service Desktop {
     @objc("scrollingDeltaX") fn scroll_across(o:Handle) -> f64
     @objc("phase") fn stroke_phase(o:Handle) -> u64
     fn beep() = "NSBeep"
+    @objc_class("CALayer") fn layers() -> Handle
+    @objc_class("NSMutableArray") fn lists() -> Handle
+    @objc("addObject:") fn push(o:Handle,v:Handle)
+    @objc_class("CAKeyframeAnimation") fn key_motions() -> Handle
+    @objc("setValues:") fn motion_values(a:Handle,v:Handle)
+    @objc("addSublayer:") fn add_layer(o:Handle,v:Handle)
+    @objc("setFrame:") fn layout_layer(o:Handle,move r:BoxRect)
+    @objc_class("CABasicAnimation") fn motions() -> Handle
+    @objc("animationWithKeyPath:") fn motion(c:Handle,key:Handle) -> Handle
+    @objc_class("NSValue") fn values() -> Handle
+    @objc("valueWithPoint:") fn point_value(c:Handle,move p:XY) -> Handle
+    @objc("setFromValue:") fn motion_from(a:Handle,v:Handle)
+    @objc("setToValue:") fn motion_to(a:Handle,v:Handle)
+    @objc("setDuration:") fn motion_time(a:Handle,t:f64)
+    @objc("setTimeOffset:") fn motion_start(a:Handle,t:f64)
+    @objc("setRepeatCount:") fn motion_repeat(a:Handle,n:f32)
+    @objc("setPreferredFrameRateRange:") fn motion_pace(a:Handle,move p:Pace)
+    @objc("addAnimation:forKey:") fn animate(l:Handle,a:Handle,key:Handle)
+    @objc("removeAllAnimations") fn still_layer(l:Handle)
+    @objc_class("CATransaction") fn transactions() -> Handle
+    @objc("setDisableActions:") fn no_fades(c:Handle,b:bool)
+    @objc("bitmapImageRepByRetaggingWithColorSpace:") fn retag(r:Handle,space:Handle) -> Handle
+    @objc("colorSpace") fn window_space(win:Handle) -> Handle
+    fn collect(@ptr mut dst:[u8],src:u64,n:u64) -> u64 = "memcpy"
+    @objc("setSize:") fn rep_size(o:Handle,move e:Extent)
+    @objc("graphicsContextWithBitmapImageRep:") fn rep_context(c:Handle,r:Handle) -> Handle
+    @objc("setCurrentContext:") fn use_context(c:Handle,g:Handle)
+    @objc("CGImage") fn picture(r:Handle) -> Handle
+    @objc("setContents:") fn layer_picture(l:Handle,p:Handle)
+    @objc("displayLinkWithTarget:selector:") fn link(v:Handle,who:Handle,sel:Handle) -> Handle
+    @objc_class("NSRunLoop") fn run_loops() -> Handle
+    @objc("mainRunLoop") fn main_loop(c:Handle) -> Handle
+    @objc("addToRunLoop:forMode:") fn attach_link(l:Handle,runner:Handle,mode:Handle)
+    @objc("setPaused:") fn rest_link(l:Handle,rest:bool)
+    @objc("invalidate") fn end_link(l:Handle)
     @objc("screens") fn all_screens(c:Handle) -> Handle
     @objc("screen") fn screen_of(win:Handle) -> Option<Handle>
     @objc("setFrame:display:") fn reframe(win:Handle,move r:BoxRect,now:bool)
@@ -297,24 +332,21 @@ pub fn main() -> u8 {
         Desktop.tracking(win,true)
         Desktop.spaces_mode(win,257)
         Desktop.hides(win,false)
-        let view=Desktop.init_view(Desktop.alloc(Desktop.image_view()),BoxRect {x:0.0,y:42.0,w:250.0,h:232.0})
-        Desktop.scaling(view,1)
+        let view=Desktop.init_view(Desktop.alloc(Desktop.plain_view()),BoxRect {x:0.0,y:42.0,w:250.0,h:232.0})
         let root=Desktop.init_view(Desktop.alloc(root_class()),bounds)
         Desktop.content(win,root)
         Desktop.add(root,view)
         Desktop.release(root)
-        let src=load_glass()
-        let out=src.clone()
+        let art=load_art()
         let s=Session { fill:if probe {0.71} else {0.0}, angle:25.0 }
-        let path=contour()
-        draw_vessel(s,src.view_of(),mut out.view_of_mut(),view,path)
+        draw_vessel(s,still(),mut art,view)
         Desktop.show(win)
         Desktop.activate(app,true)
         Desktop.display(win)
         assert Desktop.visible(win) && !Desktop.is_opaque(win)
         let number=Desktop.number(win)
         std.sys.Stdio.eprintln("Pulp Blood window $number")
-        liquid_loop(app,win,listener,view,path,mut s,src.view_of(),mut out.view_of_mut(),probe,buttons_test,args.len()>0 && args[0]=="--settings")
+        liquid_loop(app,win,listener,view,mut art,mut s,probe,buttons_test,args.len()>0 && args[0]=="--settings")
         launcher_end(listener)
         Desktop.hide(win,.None)
         Desktop.release(view)

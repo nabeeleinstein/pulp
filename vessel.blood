@@ -25,36 +25,142 @@ fn load_glass() -> Vec<u8> needs { Desktop } {
 // The reference uses a top-left origin, while AppKit images draw bottom-up.
 fn studio(x: f64, y: f64) -> XY { xy(x, 1042.0-y) }
 
-fn contour() -> Handle needs { Desktop } {
+fn contour(rise:f64) -> Handle needs { Desktop } {
     let p=Desktop.path(Desktop.curves())
-    Desktop.start(p,studio(186.0,839.0))
-    Desktop.bend(p,studio(300.0,299.0),studio(-38.0,646.0),studio(56.0,338.0))
-    Desktop.bend(p,studio(466.0,215.0),studio(215.0,304.0),studio(305.0,195.0))
-    Desktop.bend(p,studio(554.0,205.0),studio(495.0,203.0),studio(524.0,200.0))
-    Desktop.bend(p,studio(708.0,108.0),studio(590.0,128.0),studio(665.0,94.0))
-    Desktop.bend(p,studio(710.0,156.0),studio(733.0,115.0),studio(737.0,151.0))
-    Desktop.bend(p,studio(644.0,207.0),studio(677.0,161.0),studio(658.0,178.0))
-    Desktop.line(p,studio(688.0,216.0))
-    Desktop.bend(p,studio(843.0,298.0),studio(835.0,194.0),studio(919.0,312.0))
-    Desktop.bend(p,studio(922.0,838.0),studio(1077.0,350.0),studio(1130.0,670.0))
-    Desktop.bend(p,studio(923.0,941.0),studio(926.0,852.0),studio(924.0,936.0))
-    Desktop.bend(p,studio(186.0,944.0),studio(916.0,1038.0),studio(206.0,1045.0))
+    Desktop.start(p,studio(186.0,839.0-rise))
+    Desktop.bend(p,studio(300.0,299.0-rise),studio(-38.0,646.0-rise),studio(56.0,338.0-rise))
+    Desktop.bend(p,studio(466.0,215.0-rise),studio(215.0,304.0-rise),studio(305.0,195.0-rise))
+    Desktop.bend(p,studio(554.0,205.0-rise),studio(495.0,203.0-rise),studio(524.0,200.0-rise))
+    Desktop.bend(p,studio(708.0,108.0-rise),studio(590.0,128.0-rise),studio(665.0,94.0-rise))
+    Desktop.bend(p,studio(710.0,156.0-rise),studio(733.0,115.0-rise),studio(737.0,151.0-rise))
+    Desktop.bend(p,studio(644.0,207.0-rise),studio(677.0,161.0-rise),studio(658.0,178.0-rise))
+    Desktop.line(p,studio(688.0,216.0-rise))
+    Desktop.bend(p,studio(843.0,298.0-rise),studio(835.0,194.0-rise),studio(919.0,312.0-rise))
+    Desktop.bend(p,studio(922.0,838.0-rise),studio(1077.0,350.0-rise),studio(1130.0,670.0-rise))
+    Desktop.bend(p,studio(923.0,941.0-rise),studio(926.0,852.0-rise),studio(924.0,936.0-rise))
+    Desktop.bend(p,studio(186.0,944.0-rise),studio(916.0,1038.0-rise),studio(206.0,1045.0-rise))
     Desktop.close(p)
     p
 }
 
-fn draw_vessel(s: Session, src: [u8], mut pixels: [u8], view: Handle, mask: Handle) needs { Desktop } {
-    glass(s,src,mut pixels)
-    let space=text_object(c"NSDeviceRGBColorSpace")
-    let rep=Desktop.pixels(Desktop.alloc(Desktop.bitmap()),0,561,521,8,4,true,false,space,2,2244,32)
-    let _=Desktop.transfer(Desktop.destination(rep),pixels,pixels.len())
-    let image=Desktop.canvas(Desktop.alloc(Desktop.image()),Extent { w:1122.0,h:1042.0 })
-    Desktop.begin(image,false)
-    paint_shell(rep,mask,s.stem_offset)
-    Desktop.end(image)
-    Desktop.show_image(view,image)
+// Everything a frame needs. The outline and crown are coverage maps drawn once.
+struct Art {
+    src: Vec<u8>
+    lit: Vec<u8>
+    outline: Vec<u8>
+    crown: Vec<u8>
+    frame: Vec<u8>
+    // The leaf has its own layer, so the picture leaves it out.
+    afloat: bool = false
+}
+
+fn load_art() -> Art needs { Desktop } {
+    let src=load_glass()
+    heal(mut src.view_of_mut())
+    let lit=src.clone()
+    Art { src:src, lit:lit, outline:coverage(contour(0.0)), crown:coverage(leaves(0.0)), frame:Vec.filled(561*521*4,0) }
+}
+
+fn blank_rep() -> Handle needs { Desktop } {
+    Desktop.pixels(Desktop.alloc(Desktop.bitmap()),0,561,521,8,4,true,false,text_object(c"NSDeviceRGBColorSpace"),0,2244,32)
+}
+
+fn coverage(shape:Handle) -> Vec<u8> needs { Desktop } {
+    let rep=blank_rep()
+    let clear: Vec<u8>=Vec.filled(561*521*4,0)
+    let _=Desktop.transfer(Desktop.destination(rep),clear.view_of(),clear.len())
+    Desktop.rep_size(rep,Extent { w:1122.0,h:1042.0 })
+    let graphics=Desktop.graphics()
+    Desktop.push_state(graphics)
+    Desktop.use_context(graphics,Desktop.rep_context(graphics,rep))
+    Desktop.paint_color(Desktop.black(Desktop.color()))
+    Desktop.fill_shape(shape)
+    Desktop.pop_state(graphics)
+    let all: Vec<u8>=Vec.filled(561*521*4,0)
+    let size=all.len()
+    let _=Desktop.collect(mut all.view_of_mut(),Desktop.destination(rep),size)
     Desktop.release(rep)
-    Desktop.release(image)
+    let out: Vec<u8>=Vec.filled(561*521,0)
+    for i in 0..out.len() { out[i]=all[i*4+3] }
+    out
+}
+
+// Hand finished, premultiplied pixels to the layer. The GPU scales them.
+fn draw_vessel(s: Session, w: Water, mut art: Art, view: Handle) needs { Desktop } {
+    glass(s,w,art.src.view_of(),mut art.lit.view_of_mut())
+    beads(w,mut art.lit.view_of_mut())
+    compose(s.stem_offset,mut art)
+    Desktop.layered(view,true)
+    show_pixels(art.frame,view,Desktop.layer(view))
+}
+
+fn show_pixels(px: Vec<u8>, view: Handle, layer: Handle) needs { Desktop } {
+    let rep=blank_rep()
+    let _=Desktop.transfer(Desktop.destination(rep),px.view_of(),px.len())
+    // Already in the display's space, so the compositor has nothing to convert.
+    let native=Desktop.retag(rep,Desktop.window_space(Desktop.dialog_window(view)))
+    Desktop.layer_picture(layer,Desktop.picture(native))
+    Desktop.release(rep)
+}
+
+fn compose(lift_points: f64, mut art: Art) {
+    let moving=art.afloat || std.f64.abs(lift_points)>=0.05
+    for i in 0..(561*521) {
+        let cover=art.outline[i].to_u32()
+        let p=i*4
+        if cover==0 {
+            art.frame[p]=0
+            art.frame[p+1]=0
+            art.frame[p+2]=0
+            art.frame[p+3]=0
+            continue
+        }
+        let a=art.lit[p+3].to_u32()*cover/255
+        art.frame[p]=(art.lit[p].to_u32()*a/255).to_u8()
+        art.frame[p+1]=(art.lit[p+1].to_u32()*a/255).to_u8()
+        art.frame[p+2]=(art.lit[p+2].to_u32()*a/255).to_u8()
+        art.frame[p+3]=a.to_u8()
+    }
+    if !moving { return }
+    // Take the crown out, seat a shadow where it sat, then lay it back shifted.
+    let rise=lift_points*2.244
+    for row in 0..216 {
+        let y=row.to_f64()*2.0
+        let tone=unit((y-273.0)/150.0)
+        let from=row.to_f64()+rise
+        let base=std.f64.floor(from)
+        let t=from-base
+        // The crown lies between these columns.
+        for col in 120..447 {
+            let i=row*561+col
+            let keep=1.0-art.crown[i].to_f64()/255.0
+            let px:[f64;4]=[0.0;4]
+            for c in 0..4 { px[c]=art.frame[i*4+c].to_f64()*keep }
+            if (art.afloat || lift_points>0.0) && keep<1.0 && y>=273.0 && y<=423.0 {
+                let ox=(col.to_f64()*2.0-560.0)/350.0
+                let oy=(y-456.0)/178.0
+                if ox*ox+oy*oy<1.0 {
+                    let a=0.9*(1.0-keep)*art.outline[i].to_f64()
+                    px[0]+=a*mix(0.13,0.07,tone)
+                    px[1]+=a*mix(0.21,0.07,tone)
+                    px[2]+=a*mix(0.16,0.07,tone)
+                    px[3]+=a
+                }
+            }
+            let top:[f64;4]=[0.0;4]
+            for k in 0..2 {
+                let line=base+k.to_f64()
+                let share=if k==0 {1.0-t} else {t}
+                if art.afloat || line<0.0 || line>520.0 { continue }
+                let j=line.to_u64()*561+col
+                let a=art.crown[j].to_f64()*art.outline[j].to_f64()*art.lit[j*4+3].to_f64()/65025.0*share
+                for c in 0..3 { top[c]+=art.lit[j*4+c].to_f64()*a/255.0 }
+                top[3]+=a
+            }
+            let under=1.0-top[3]/255.0
+            for c in 0..4 { art.frame[i*4+c]=byte(top[c]+px[c]*under) }
+        }
+    }
 }
 
 // Split only the green crown. Coordinates follow the original glass texture.
@@ -73,32 +179,31 @@ fn leaves(rise:f64) -> Handle needs { Desktop } {
     p
 }
 
-fn paint_shell(image:Handle,outline:Handle,lift_points:f64) needs { Desktop } {
-    let frame=BoxRect { x:0.0,y:0.0,w:1122.0,h:1042.0 }
-    if std.f64.abs(lift_points)<0.05 {
-        Desktop.clip(outline)
-        let _=Desktop.paint(image,frame)
-        return
+// The leaf alone, above the glass. Hidden until a chosen time waits to be started.
+fn leaf_layer(view: Handle, art: Art) -> Handle needs { Desktop } {
+    let px: Vec<u8>=Vec.filled(561*521*4,0)
+    for i in 0..(561*521) {
+        let a=art.crown[i].to_u32()*art.outline[i].to_u32()*art.lit[i*4+3].to_u32()/65025
+        for c in 0..3 { px[i*4+c]=(art.lit[i*4+c].to_u32()*a/255).to_u8() }
+        px[i*4+3]=a.to_u8()
     }
-    let shift=lift_points*1122.0/250.0
-    let graphics=Desktop.graphics()
-    let crown=leaves(0.0)
-    Desktop.push_state(graphics)
-    Desktop.clip(outline)
-    let body=Desktop.rect_path(Desktop.curves(),frame)
-    Desktop.append_shape(body,crown)
-    Desktop.even_odd(body,1)
-    Desktop.clip(body)
-    let _=Desktop.paint(image,frame)
-    Desktop.pop_state(graphics)
-    if shift>0.0 {
-        Desktop.push_state(graphics)
-        Desktop.clip(outline)
-        Desktop.clip(crown)
-        Desktop.paint_color(Desktop.rgba(Desktop.color(),0.09,0.16,0.11,0.92))
-        Desktop.fill_shape(Desktop.oval_path(Desktop.curves(),BoxRect { x:210.0,y:408.0,w:700.0,h:356.0 }))
-        Desktop.pop_state(graphics)
-    }
-    Desktop.clip(leaves(shift))
-    let _=Desktop.paint(image,BoxRect { x:0.0,y:shift,w:1122.0,h:1042.0 })
+    let leaf=Desktop.make(Desktop.layers())
+    show_pixels(px,view,leaf)
+    Desktop.layout_layer(leaf,BoxRect { x:0.0,y:0.0,w:250.0,h:232.0 })
+    Desktop.hidden(leaf,true)
+    Desktop.add_layer(Desktop.layer(view),leaf)
+    leaf
+}
+
+// Lift, sway and settle, rest, and repeat. The window server plays it, so the app can sleep.
+fn beckon(leaf: Handle) needs { Desktop } {
+    let steps=Desktop.make(Desktop.lists())
+    for n in 0..117 { Desktop.push(steps,Desktop.real(Desktop.numbers(),lift(n.to_f64()*0.05))) }
+    let sway=Desktop.motion(Desktop.key_motions(),text_object(c"transform.translation.y"))
+    Desktop.motion_values(sway,steps)
+    Desktop.release(steps)
+    Desktop.motion_time(sway,5.8)
+    Desktop.motion_repeat(sway,1000000.0)
+    Desktop.motion_pace(sway,Pace { low:30.0,high:60.0,ideal:60.0 })
+    Desktop.animate(leaf,sway,text_object(c"beckon"))
 }

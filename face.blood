@@ -168,14 +168,6 @@ fn click_stop(target:i64,d:Dial,mut last:f64,now:f64) needs { Desktop } {
     last=now
 }
 
-// A bare view only carries its tip. Clicks are routed by the event loop.
-fn tip_zone(root:Handle,text:std.ffi.CStr,move area:BoxRect) needs { Desktop } {
-    let zone=Desktop.init_view(Desktop.alloc(Desktop.plain_view()),area)
-    Desktop.hint_view(zone,text_object(text))
-    Desktop.add(root,zone)
-    Desktop.release(zone)
-}
-
 // The symbol is the artwork. A separate transparent NSButton gives each
 // plate an activation target, label, and keyboard-accessible action.
 fn control(root:Handle,listener:Handle,code:i64,title:std.ffi.CStr,move frame:BoxRect) -> Handle needs { Desktop, Launch } {
@@ -211,7 +203,7 @@ fn activate_at(root:Handle,x:f64,y:f64,expected:i64) needs { Desktop, Launch } {
 }
 
 
-fn make_guide(owner:Handle,listener:Handle,mask:Handle,src:[u8],mut pixels:[u8]) -> Handle needs { Desktop, Launch } {
+fn make_guide(owner:Handle,listener:Handle,mut art:Art) -> Handle needs { Desktop, Launch } {
     let bounds=BoxRect {x:0.0,y:0.0,w:548.0,h:488.0}
     let panel=Desktop.create(Desktop.alloc(Launch.native_class(owner)),bounds,0,2,false)
     Desktop.opaque(panel,false)
@@ -237,11 +229,13 @@ fn make_guide(owner:Handle,listener:Handle,mask:Handle,src:[u8],mut pixels:[u8])
     Desktop.layer_fill(Desktop.layer(shade),Desktop.cg(Desktop.rgba(Desktop.color(),0.055,0.065,0.073,0.66)))
     Desktop.add(card,shade)
     Desktop.release(shade)
-    let sample=Desktop.init_view(Desktop.alloc(Desktop.image_view()),BoxRect {x:156.0,y:176.0,w:236.0,h:219.0})
-    Desktop.scale_icon(sample,1)
+    let sample=Desktop.init_view(Desktop.alloc(Desktop.plain_view()),BoxRect {x:156.0,y:176.0,w:236.0,h:219.0})
     Desktop.add(card,sample)
     let demo=Session { fill:0.73,slope:0.065 }
-    draw_vessel(demo,src,mut pixels,sample,mask)
+    let afloat=art.afloat
+    art.afloat=false
+    draw_vessel(demo,still(),mut art,sample)
+    art.afloat=afloat
     Desktop.release(sample)
     guide_overlay(card,bounds)
     let done=Desktop.make_button(Desktop.buttons_class(),text_object(c"Got it"),listener,Launch.sel(c"pulpPick:"))

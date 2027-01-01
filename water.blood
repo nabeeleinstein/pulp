@@ -1,0 +1,188 @@
+namespace pulp
+
+// The free surface is a row of columns spanning the inside of the glass at the
+// current level. Heights are studio units above the resting surface.
+fn columns() -> u64 { 72 }
+fn bubbles() -> u64 { 14 }
+
+struct Water {
+    h: Vec<f64>
+    v: Vec<f64>
+    x: Vec<f64>
+    y: Vec<f64>
+    size: Vec<f64>
+    drift: Vec<f64>
+    next: u64 = 0
+    stirred: f64 = 0.0
+    pour: f64 = 0.0
+}
+
+fn still() -> Water {
+    Water {
+        h: Vec.filled(columns(),0.0), v: Vec.filled(columns(),0.0),
+        x: Vec.filled(bubbles(),0.0), y: Vec.filled(bubbles(),0.0),
+        size: Vec.filled(bubbles(),0.0), drift: Vec.filled(bubbles(),0.0),
+    }
+}
+
+// Position of a column across the surface, from -1 at the left wall to 1.
+fn across(i: u64) -> f64 { 2.0*i.to_f64()/(columns()-1).to_f64()-1.0 }
+
+fn surface_at(h: [f64], u: f64) -> f64 {
+    if h.len()<2 { return 0.0 }
+    let p=unit(u*0.5+0.5)*(h.len()-1).to_f64()
+    let i=std.num.min(p.to_u64(),h.len()-2)
+    let t=p-i.to_f64()
+    let a=h[if i==0 {0} else {i-1}]
+    let b=h[i]
+    let c=h[i+1]
+    let d=h[std.num.min(i+2,h.len()-1)]
+    b+0.5*t*(c-a+t*(2.0*a-5.0*b+4.0*c-d+t*(3.0*(b-c)+d-a)))
+}
+
+// A hand moving through the liquid. Close to the surface it raises a sharp bow
+// wave. Deeper down the same stroke arrives broad and faint.
+fn poke(mut w: Water, s: Session, x: f64, y: f64, vx: f64, vy: f64, dt: f64) {
+    let level=height(s.fill)
+    let span=std.num.max(60.0,radius(level))
+    let depth=std.num.max(0.0,y-level)
+    let reach=44.0+depth*0.42
+    let force=std.num.clamp(dt,0.001,0.04)*std.f64.exp(-depth/235.0)*unit(s.fill*5.0)
+    let along=std.num.clamp(vx,-1700.0,1700.0)
+    let down=std.num.clamp(vy,-1500.0,1500.0)
+    for i in 0..columns() {
+        let d=(557.0+across(i)*span-x)/reach
+        let bell=std.f64.exp(-d*d)
+        w.v[i]+=force*bell*(along*d*9.0-down*6.5)
+    }
+    // Quick strokes drag a little air into the liquid.
+    w.stirred+=std.f64.sqrt(along*along+down*down)*dt
+    if w.stirred>85.0 {
+        w.stirred=0.0
+        let k=w.next
+        let jitter=std.f64.sin(k.to_f64()*12.9+x)
+        w.x[k]=x+jitter*16.0
+        w.y[k]=std.num.max(level+26.0,y+jitter*13.0)
+        w.size[k]=4.2+2.6*std.f64.abs(jitter)
+        w.drift[k]=along*0.16
+        w.next=(k+1)%bubbles()
+    }
+}
+
+// The glass changed velocity, so liquid piles up against the trailing wall.
+fn shove(mut w: Water, s: Session, across_change: f64, down_change: f64) {
+    let weight=unit(s.fill*6.0)
+    for i in 0..columns() {
+        let u=across(i)
+        let wall=u*u*u
+        w.v[i]+=weight*(-across_change*wall*0.34+down_change*(3.0*u*u-1.0)*0.16)
+    }
+}
+
+fn flow(mut w: Water, s: Session, dt: f64, pouring: bool, reduce: bool) -> bool {
+    let n=columns()
+    if reduce {
+        for i in 0..n { w.h[i]=0.0; w.v[i]=0.0 }
+        for k in 0..bubbles() { w.size[k]=0.0 }
+        return false
+    }
+    let level=height(s.fill)
+    let span=std.num.max(60.0,radius(level))
+    let gap=2.0*span/(n-1).to_f64()
+    // Waves slow down as the liquid gets shallow.
+    let speed=300.0+430.0*std.f64.sqrt(unit((878.0-level)/420.0))
+    let time=std.num.clamp(dt,0.0,0.05)
+    let count=std.f64.floor(time/0.0035).to_u64()+1
+    let h=time/count.to_f64()
+    let stiff=std.num.min(speed*speed/(gap*gap),0.55/(h*h+0.0000001))
+    let thick=std.num.min(2600.0/(gap*gap),0.2/(h+0.0000001))
+    for _ in 0..count {
+        if pouring {
+            // A stream entering off centre keeps the rising surface alive.
+            w.pour+=h
+            for i in 0..n {
+                let d=(across(i)-0.12*std.f64.sin(w.pour*7.0))/0.16
+                w.v[i]+=h*1500.0*std.f64.sin(w.pour*27.0)*std.f64.exp(-d*d)
+            }
+        }
+        let before=w.v[0]
+        for i in 0..n {
+            let left=if i==0 {0} else {i-1}
+            let right=std.num.min(i+1,n-1)
+            let old=w.v[i]
+            let bend=w.h[left]+w.h[right]-2.0*w.h[i]
+            let shear=before+w.v[right]-2.0*old
+            w.v[i]=old+h*(stiff*bend+thick*shear-2.3*old)
+            before=old
+        }
+        let mean=0.0
+        for i in 0..n {
+            w.h[i]=std.num.clamp(w.h[i]+h*w.v[i],-74.0,74.0)
+            mean+=w.h[i]
+        }
+        // Stirring moves liquid around. It never adds any.
+        mean/=n.to_f64()
+        for i in 0..n { w.h[i]-=mean }
+    }
+    let busy=0.0
+    for i in 0..n { busy+=std.f64.abs(w.h[i])+std.f64.abs(w.v[i])*0.03 }
+    let floating=false
+    for k in 0..bubbles() {
+        if w.size[k]<=0.0 { continue }
+        w.y[k]-=time*(95.0+w.size[k]*24.0)
+        w.x[k]+=time*(w.drift[k]+20.0*std.f64.sin(w.y[k]*0.045+k.to_f64()))
+        w.drift[k]*=1.0-2.4*time
+        let u=(w.x[k]-557.0)/span
+        if w.y[k]<level-surface_at(w.h.view_of(),u)+s.slope*(557.0-w.x[k])+24.0 || std.f64.abs(w.x[k]-557.0)>radius(w.y[k])-34.0 || w.y[k]>850.0 { w.size[k]=0.0 } else { floating=true }
+    }
+    if busy/n.to_f64()<0.22 && !floating {
+        for i in 0..n { w.h[i]=0.0; w.v[i]=0.0 }
+        w.stirred=0.0
+        return false
+    }
+    true
+}
+
+test "a shallow stroke raises the surface beside the pointer more than a deep one" {
+    let s=Session { fill:0.8 }
+    let near=still()
+    let deep=still()
+    let level=height(0.8)
+    for _ in 0..4 {
+        poke(mut near,s,557.0,level+20.0,900.0,0.0,0.016)
+        poke(mut deep,s,557.0,level+300.0,900.0,0.0,0.016)
+        assert flow(mut near,s,0.016,false,false)
+        let _=flow(mut deep,s,0.016,false,false)
+    }
+    let ahead=surface_at(near.h.view_of(),0.1)
+    assert ahead>4.0 && surface_at(near.h.view_of(),-0.1)< -4.0
+    assert ahead>2.0*std.f64.abs(surface_at(deep.h.view_of(),0.1))
+    assert std.f64.abs(surface_at(near.h.view_of(),0.9))<ahead*0.3
+}
+
+test "waves travel, keep their volume and come to rest" {
+    let s=Session { fill:0.7 }
+    let w=still()
+    poke(mut w,s,420.0,height(0.7)+10.0,0.0,1100.0,0.03)
+    let reached=0.0
+    for _ in 0..60 {
+        let _=flow(mut w,s,0.016,false,false)
+        reached=std.num.max(reached,std.f64.abs(surface_at(w.h.view_of(),0.95)))
+        let sum=0.0
+        for i in 0..columns() { sum+=w.h[i] }
+        assert std.f64.abs(sum)<0.001
+    }
+    assert reached>0.5
+    let moving=true
+    for _ in 0..400 { moving=flow(mut w,s,0.016,false,false) }
+    assert !moving && w.h[10]==0.0
+}
+
+test "reduced motion holds the surface flat" {
+    let s=Session { fill:0.7 }
+    let w=still()
+    shove(mut w,s,900.0,0.0)
+    assert w.v[0]>0.0 && w.v[columns()-1]<0.0
+    assert !flow(mut w,s,0.016,false,true)
+    assert w.v[0]==0.0
+}

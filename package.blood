@@ -4,7 +4,8 @@ Package {
     entry: "pulp.main"
     ffi: Ffi {
         symbols: [
-            "scrollingDeltaX","phase","NSBeep","screens","screen","setFrame:display:","accessibilityDisplayShouldReduceTransparency",
+            "bitmapImageRepByRetaggingWithColorSpace:","colorSpace","CALayer","addSublayer:","CABasicAnimation","CAKeyframeAnimation","setValues:","NSMutableArray","addObject:","animationWithKeyPath:","NSValue","valueWithPoint:","setFromValue:","setToValue:","setDuration:","setTimeOffset:","setRepeatCount:","setPreferredFrameRateRange:","addAnimation:forKey:","removeAllAnimations","CATransaction","setDisableActions:",
+            "setSize:","graphicsContextWithBitmapImageRep:","setCurrentContext:","CGImage","setContents:","displayLinkWithTarget:selector:","NSRunLoop","mainRunLoop","addToRunLoop:forMode:","setPaused:","invalidate","pulp_frame","scrollingDeltaX","phase","NSBeep","screens","screen","setFrame:display:","accessibilityDisplayShouldReduceTransparency",
             "notificationCenter","addObserver:selector:name:object:","removeObserver:","pulp_space","pulp_cursors",
             "NSCursor","openHandCursor","resizeLeftRightCursor","pointingHandCursor","addCursorRect:cursor:",
             "NSMenuItem","separatorItem","addItem:","setKeyEquivalent:",
@@ -48,6 +49,6 @@ Package {
             "NSImageView", "initWithFrame:", "setImage:", "setImageScaling:", "setContentView:",
             "NSBezierPath", "bezierPath", "moveToPoint:", "lineToPoint:", "curveToPoint:controlPoint1:controlPoint2:", "closePath", "addClip",
         ]
-        macos: Link { frameworks: ["AppKit", "Foundation", "AVFoundation","CoreGraphics","Carbon"], libs: ["compression"] }
+        macos: Link { frameworks: ["AppKit", "Foundation", "AVFoundation","CoreGraphics","Carbon","QuartzCore"], libs: ["compression"] }
     }
 }

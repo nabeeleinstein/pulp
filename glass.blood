@@ -6,7 +6,7 @@ fn byte(x: f64) -> u8 { std.num.clamp(x, 0.0, 255.0).to_u8() }
 fn mix(a: f64, b: f64, t: f64) -> f64 { a + (b - a) * t }
 
 // Width of the inside wall, sampled along the vessel's vertical profile.
-priv fn radius(y: f64) -> f64 {
+fn radius(y: f64) -> f64 {
     let heights: [f64] = [290.0, 320.0, 360.0, 400.0, 450.0, 500.0, 560.0, 610.0, 670.0, 730.0, 780.0, 810.0, 835.0, 855.0, 875.0, 888.0]
     let widths: [f64] = [150.0, 265.0, 335.0, 382.0, 426.0, 451.0, 464.0, 462.0, 448.0, 420.0, 381.0, 345.0, 302.0, 228.0, 118.0, 0.0]
     for i in 1..heights.len() {
@@ -17,25 +17,29 @@ priv fn radius(y: f64) -> f64 {
     0.0
 }
 
-pub fn glass(s: Session, src: [u8], mut out: [u8]) {
+fn glass(s: Session, w: Water, src: [u8], mut out: [u8]) {
     let width: u64 = 561
     if src.len() < width * 521 * 4 || out.len() < width * 521 * 4 { return }
     let level = height(s.fill)
     let span = std.num.max(1.0, radius(level))
     let spin = s.slope*0.16
     let displacement: Vec<f64> = Vec.filled(561, 0.0)
+    let behind: Vec<f64> = Vec.filled(561, 0.0)
+    let sheen: Vec<f64> = Vec.filled(561, 0.0)
     for col in 34..524 {
         let x = col.to_f64()*2.0
         let q = (x-557.0)/465.0
+        let u = (x-557.0)/span
         let shift = s.crest*44.0*(1.0-3.0*q*q)
-        if s.wake_power != 0.0 || s.wake_vertical != 0.0 {
-            let dir = if x < s.wake_x { -1.0 } else { 1.0 }
-            let d = (std.f64.abs(x-s.wake_x)-s.wake_age*650.0)/97.0
-            // A trough at the cursor and a pressure ridge ahead of the stroke.
-            shift += (s.wake_vertical*34.0*std.f64.cos(d*1.8)-s.wake_power*54.0*dir*unit(std.f64.abs(x-s.wake_x)/95.0)*std.f64.sin(d*1.65))/(1.0+d*d)
-        }
-        displacement[col] = shift
+        let here = surface_at(w.h.view_of(),u)
+        // The far lip is further from the hand, so waves reach it softer.
+        displacement[col] = shift-here
+        behind[col] = shift*0.8-here*0.52
+        sheen[col] = std.num.clamp((surface_at(w.h.view_of(),u+0.03)-surface_at(w.h.view_of(),u-0.03))*2.3,-46.0,46.0)
     }
+    let swirl = std.num.clamp(s.wake_power,-1.0,1.0)
+    let plunge = std.num.clamp(s.wake_vertical,-1.0,1.0)
+    let stirred = std.f64.abs(swirl)+std.f64.abs(plunge)>0.01
     let wave = s.ripple
     let emerald = s.green
     for row in 145..442 {
@@ -77,10 +81,23 @@ pub fn glass(s: Session, src: [u8], mut out: [u8]) {
             let airB = mix(mix(b,neutral+8.0,dye),clean+8.0,band)
             let z = std.f64.sqrt(unit(1.0-u*u))*unit(edge/38.0)
             let ripple = wave * 42.0 * (4.0*t*t-1.0)*t
-            let offset = displacement[col]-dx*s.slope+ripple
-            let surface = level + std.num.clamp(offset, -0.82*(level-317.0), 0.9*(878.0-level)) - 13.0*unit(1.0-edge/22.0)
-            let front = y - surface - 36.0*z
-            let back = y - surface + 32.0*z
+            let tilt = ripple-dx*s.slope
+            let top = -0.82*(level-317.0)
+            let floor = 0.9*(878.0-level)
+            let cling = 13.0*unit(1.0-edge/22.0)
+            let front = y - level - std.num.clamp(displacement[col]+tilt,top,floor) + cling - 36.0*z
+            let back = y - level - std.num.clamp(behind[col]+tilt,top,floor) + cling + 32.0*z
+            // Liquid pushed by the pointer bends the light around it.
+            let eddy = 0.0
+            if stirred {
+                let ex = (x-s.wake_x)/92.0
+                let ey = (y-s.wake_y)/78.0
+                let d2 = ex*ex+ey*ey
+                if d2 < 7.0 { 
+                    let push = std.f64.exp(-d2)*(ex*swirl+ey*plunge)
+                    eddy = if push > 0.0 { push*185.0 } else { push*46.0 }
+                }
+            }
             let liquid = unit((back+2.0)/4.0)*unit((edge+7.0)/10.0)*unit(s.fill*40.0)
             let lens = unit((front+3.0)/6.0)
             let rim = unit((4.0-std.f64.abs(front))/3.4)
@@ -89,8 +106,8 @@ pub fn glass(s: Session, src: [u8], mut out: [u8]) {
             let crimson = 53.0 + 62.0*depth*depth + 110.0*halo*halo + glint
             let base = mix(crimson,r,dye*unit((y-551.0)/30.0))
             let shine = glint*0.94 + g*0.25*dye*(1.0-band)
-            let pigment = mix(76.0+halo*98.0+glint+unit((back-10.0)/35.0)*32.0,base,lens) + rim*173.0 + rear*55.0
-            let light = shine + (1.0-lens)*(14.0+unit(-front/64.0)*28.0) + rim*24.0
+            let pigment = mix(76.0+halo*98.0+glint+unit((back-10.0)/35.0)*32.0+sheen[col],base+eddy,lens) + rim*(173.0+sheen[col]) + rear*55.0
+            let light = shine + (1.0-lens)*(14.0+unit(-front/64.0)*28.0+sheen[col]*0.35) + rim*24.0 + std.num.max(0.0,eddy)*0.22
             let red = mix(pigment,light*0.95,emerald)
             let green = mix(light,pigment*0.97,emerald)
             let blue = light+3.0+emerald*std.num.max(0.0,pigment-light)*0.38
@@ -98,31 +115,6 @@ pub fn glass(s: Session, src: [u8], mut out: [u8]) {
             out[idx+1] = byte(mix(airG,green,liquid))
             out[idx+2] = byte(mix(airB,blue,liquid))
             out[idx+3] = byte(mix(178.0+77.0*unit((airR-80.0)/85.0),255.0,liquid))
-        }
-    }
-    // Short-lived bubbles during a wake or refill, clipped below the meniscus.
-    if s.rising || s.green > 0.0 || s.wake_power != 0.0 {
-        for k in 0..5 {
-            let f = k.to_f64()
-            let phase=(s.duration*1000-s.left).to_f64()*(0.000039+0.000003*f)+f*0.381
-            let progress = if s.green > 0.0 { s.fill*1.5-f*0.11 } else if s.rising { phase-std.f64.floor(phase) } else { s.wake_age*1.35-f*0.08 }
-            if progress <= 0.0 || progress >= 1.0 { continue }
-            let cx = 281.0 + (f-2.0)*44.0 + 5.0*std.f64.sin(f+progress*5.0)
-            let cy = 408.0 - progress*(118.0 + f*9.0)
-            if cy*2.0 < level + 60.0 + 250.0*std.f64.abs(s.slope) { continue }
-            let size = (2.7+f*0.4)*unit(5.0*progress)*unit(5.0*(1.0-progress))
-            for by in 0..12 {
-                for bx in 0..12 {
-                    let px = bx.to_f64()-6.0
-                    let py = by.to_f64()-6.0
-                    let ring = unit(1.0-std.f64.abs(std.f64.sqrt(px*px+py*py)-size))
-                    let j = ((cy+py).to_u64()*width+(cx+px).to_u64())*4
-                    let glow = ring*unit(size)*(53.0-8.0*py-5.0*px)
-                    out[j] = byte(out[j].to_f64()+glow)
-                    out[j+1] = byte(out[j+1].to_f64()+glow*0.8)
-                    out[j+2] = byte(out[j+2].to_f64()+glow*0.6)
-                }
-            }
         }
     }
     // Project evenly spaced engravings around a cylinder under the fixed red index.
@@ -153,6 +145,28 @@ pub fn glass(s: Session, src: [u8], mut out: [u8]) {
     }
 }
 
-priv fn height(fill: f64) -> f64 {
+fn height(fill: f64) -> f64 {
     878.0 - 460.0 * fill - 19.0 * (1.0 - fill) * fill
+}
+
+fn bead(mut out: [u8], cx: f64, cy: f64, size: f64, gain: f64) {
+    for by in 0..12 {
+        for bx in 0..12 {
+            let px = bx.to_f64()-6.0
+            let py = by.to_f64()-6.0
+            let ring = unit(1.0-std.f64.abs(std.f64.sqrt(px*px+py*py)-size))
+            let j = ((cy+py).to_u64()*561+(cx+px).to_u64())*4
+            let glow = ring*unit(size)*(53.0-8.0*py-5.0*px)*gain
+            out[j] = byte(out[j].to_f64()+glow)
+            out[j+1] = byte(out[j+1].to_f64()+glow*0.8)
+            out[j+2] = byte(out[j+2].to_f64()+glow*0.6)
+        }
+    }
+}
+
+// Air drawn in by the pointer.
+fn beads(w: Water, mut out: [u8]) {
+    for k in 0..bubbles() {
+        if w.size[k] > 0.0 { bead(mut out,w.x[k]*0.5,w.y[k]*0.5,w.size[k]*0.5+0.6,1.5) }
+    }
 }
