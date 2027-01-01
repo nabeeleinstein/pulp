@@ -32,3 +32,7 @@ Radio and noise play when you choose them, then follow your focus sessions and s
 ## Updating from Pulp 1
 
 Pulp 2 uses the same settings and window position. Your session lengths, sound choice, volume and custom station carry over the first time it opens.
+
+A running session is saved as the time it ends, so it continues after a restart. A paused one keeps the time it had left. Rounds are not run for the time Pulp was closed.
+
+macOS asks about notifications when the first session starts. It refuses apps that run from a temporary folder, so test them from a normal one.

@@ -1,0 +1,255 @@
+namespace pulp
+
+// An open menu or dialog holds the main loop. A timer that only runs in those
+// modes keeps the clock, the chime and the notification going until it closes.
+extern service Pulses {
+    fn attach(o:Handle,key:u64,value:Handle,policy:u64) = "objc_setAssociatedObject"
+    fn attached(o:Handle,key:u64) -> Option<Handle> = "objc_getAssociatedObject"
+    fn method_code(cls:Handle,sel:Handle) -> u64 = "class_getMethodImplementation"
+    fn find(scope:u64,name:std.ffi.CStr) -> u64 = "dlsym"
+    fn fill(dst:u64, @ptr src:[u64],n:u64) -> u64 = "memcpy"
+    @objc("numberWithUnsignedLongLong:") fn boxed(c:Handle,n:u64) -> Handle
+    @objc("unsignedLongLongValue") fn unboxed(o:Handle) -> u64
+    @objc_class("NSTimer") fn timers() -> Handle
+    @objc("timerWithTimeInterval:target:selector:userInfo:repeats:") fn timer(c:Handle,gap:f64,who:Handle,sel:Handle,info:Option<Handle>,again:bool) -> Handle
+    @objc("addTimer:forMode:") fn run_timer(o:Handle,t:Handle,mode:Handle)
+    @c_symbol("pulp_beat") fn beat_impl() -> std.ffi.CFn<fn(Handle,Handle,Handle) -> ()>
+    @c_symbol("pulp_answer") fn answer_impl() -> std.ffi.CFn<fn(u64,u64,u64) -> ()>
+    fn bind_answer(cls:Handle,sel:Handle,imp:std.ffi.CFn<fn(u64,u64,u64) -> ()>,types:std.ffi.CStr) -> u8 = "class_addMethod"
+    @c_symbol("pulp_present") fn present_impl() -> std.ffi.CFn<fn(Handle,Handle,Handle,Handle,Handle) -> ()>
+    fn bind_present(cls:Handle,sel:Handle,imp:std.ffi.CFn<fn(Handle,Handle,Handle,Handle,Handle) -> ()>,types:std.ffi.CStr) -> u8 = "class_addMethod"
+    @objc_class("NSMethodSignature") fn signatures() -> Handle
+    @objc("signatureWithObjCTypes:") fn shape(c:Handle,types:std.ffi.CStr) -> Handle
+    @objc_class("NSInvocation") fn invocations() -> Handle
+    @objc("invocationWithMethodSignature:") fn invocation(c:Handle,shape:Handle) -> Handle
+    @objc("setArgument:atIndex:") fn argument(o:Handle,at:u64,index:i64)
+    @objc("invokeWithTarget:") fn invoke(o:Handle,who:Handle)
+    @objc("setDelegate:") fn delegate(o:Handle,who:Handle)
+    @objc_class("UNUserNotificationCenter") fn centers() -> Handle
+    @objc("currentNotificationCenter") fn center(c:Handle) -> Handle
+    @objc("requestAuthorizationWithOptions:completionHandler:") fn ask(o:Handle,options:u64,done:u64)
+    @objc_class("UNMutableNotificationContent") fn contents() -> Handle
+    @objc("setTitle:") fn headline(o:Handle,t:Handle)
+    @objc("setBody:") fn message(o:Handle,t:Handle)
+    @objc_class("UNNotificationRequest") fn requests() -> Handle
+    @objc("requestWithIdentifier:content:trigger:") fn request(c:Handle,id:Handle,content:Handle,trigger:Option<Handle>) -> Handle
+    @objc("addNotificationRequest:withCompletionHandler:") fn send(o:Handle,r:Handle,done:Option<Handle>)
+}
+
+@derive(Copy)
+struct Pulse {
+    clock:Handle
+    label:Handle
+    button:Handle
+    finish:Option<Handle>
+    player:Option<Handle> = .None
+    radio:Option<Handle> = .None
+    chime:f32 = 0.0
+    // Chimes are wanted, and notifications may be sent.
+    cues:bool = false
+    notes:bool = false
+    muted:bool = false
+    duration:i64 = 0
+    deadline:i64 = 0
+    phase:i64 = 0
+    rest:i64 = 0
+    focus:i64 = 0
+    short_break:i64 = 0
+    long_break:i64 = 0
+    every:i64 = 0
+    completed:i64 = 0
+    automatic:i64 = 0
+    shown:i64 = -1
+    // Turns already announced while the main loop was held.
+    turns:i64 = 0
+}
+
+fn millis(clock:i32) -> i64 needs { Desktop } { (Desktop.nanos(clock)/1000000).to_i64() }
+
+fn pulse_start(listener:Handle,p:Pulse) -> u64 needs { Desktop, Launch, Pulses } {
+    let key=match std.hot.try_box_new(p) { .Ok(k) => k, .Err(_) => 0 }
+    Pulses.attach(listener,1,Pulses.boxed(Desktop.numbers(),key),1)
+    let timer=Pulses.timer(Pulses.timers(),0.2,listener,Launch.sel(c"pulpBeat:"),.None,true)
+    let runner=Desktop.main_loop(Desktop.run_loops())
+    Pulses.run_timer(runner,timer,text_object(c"NSEventTrackingRunLoopMode"))
+    Pulses.run_timer(runner,timer,text_object(c"NSModalPanelRunLoopMode"))
+    key
+}
+
+fn pulse_read(key:u64) -> Option<Pulse> { std.hot.try_with_box<Pulse,Pulse>(key,|p| p) }
+fn pulse_write(key:u64,next:Pulse) { let _=std.hot.try_with_box_mut<Pulse,bool>(key,|mut p| { p=next; true }) }
+
+fn pulse_key(listener:Handle) -> u64 needs { Pulses } {
+    if Pulses.attached(listener,1) is .Some(number) { Pulses.unboxed(number) } else { 0 }
+}
+
+// Hear a level while its slider is still moving.
+fn live_level(listener:Handle,code:i64,percent:i64) needs { Desktop, Pulses } {
+    let key=pulse_key(listener)
+    if pulse_read(key) is .Some(now) {
+        let p=now
+        let level=if p.muted {0.0} else {std.num.clamp(percent,0,100).to_f64().to_f32()/100.0}
+        if code==41 { p.chime=level; pulse_write(key,p); return }
+        if p.player is .Some(audio) { Desktop.volume(audio,level) }
+        if p.radio is .Some(stream) { Desktop.volume(stream,level) }
+    }
+}
+
+@c_fn("pulp_beat")
+pub fn beat(listener:Handle,_sel:Handle,_timer:Handle) {
+    provide { Desktop, Launch, Pulses } {
+        let key=pulse_key(listener)
+        if pulse_read(key) is .Some(now) {
+            if now.phase!=1 { return }
+            let p=now
+            let s=Session { phase:p.phase, rest:p.rest, duration:p.duration, deadline:p.deadline, focus:p.focus, short_break:p.short_break, long_break:p.long_break, every:p.every, completed:p.completed, automatic:p.automatic }
+            let shown=cycle(mut s,0,0,millis(6))
+            if signal(p.phase,s.phase,p.rest!=s.rest,false)==3 {
+                p.turns+=1
+                if p.cues && !p.muted { cue(p.finish,p.chime) }
+                if p.notes { announce(s) }
+                if s.phase!=1 || s.rest!=0 {
+                    if p.player is .Some(audio) { Desktop.stop(audio) }
+                    if p.radio is .Some(stream) { Desktop.stream_stop(stream) }
+                }
+            }
+            if shown!=p.shown || s.rest!=p.rest || s.phase!=p.phase {
+                show_time(p.clock,p.label,p.button,s,shown)
+                p.shown=shown
+            }
+            p.phase=s.phase
+            p.rest=s.rest
+            p.duration=s.duration
+            p.deadline=s.deadline
+            p.completed=s.completed
+            pulse_write(key,p)
+        }
+    }
+}
+
+fn show_time(clock:Handle,label:Handle,button:Handle,s:Session,shown:i64) needs { Desktop, Launch } {
+    digits(clock,shown)
+    timer_title(button,shown,s.phase==1 || s.phase==2)
+    Desktop.hidden(label,s.rest==0)
+    break_text(label,s.rest)
+    Launch.tip(button,text_object(if s.rest==2 {c"Long break"} else if s.rest==1 {c"Short break"} else {c"Focus"}))
+}
+
+// macOS answers the permission question on another thread. Nothing waits for it.
+@c_fn("pulp_answer")
+pub fn answered(_block:u64,_allowed:u64,_error:u64) {}
+
+// macOS hides an app's own notes while it is in front. You may have walked away, so show them.
+@c_fn("pulp_present")
+pub fn present(_this:Handle,_sel:Handle,_center:Handle,_note:Handle,done:Handle) {
+    provide { Launch, Pulses } {
+        let call=Pulses.invocation(Pulses.invocations(),Pulses.shape(Pulses.signatures(),c"v@?Q"))
+        let choice=Launch.buffer(Launch.buffers(),8)
+        // A banner, and a place in Notification Center.
+        let options:[u64;1]=[24]
+        let _=Pulses.fill(Launch.address_of(choice),options,8)
+        Pulses.argument(call,Launch.address_of(choice),1)
+        Pulses.invoke(call,done)
+    }
+}
+
+// macOS shows its own question once. Later calls return the saved answer.
+fn ask_to_notify(listener:Handle) needs { Desktop, Launch, Pulses } {
+    // A block with no captures: class, flags, code, and a description of its size.
+    let info=Launch.buffer(Launch.buffers(),16)
+    let block=Launch.buffer(Launch.buffers(),32)
+    Pulses.attach(listener,2,info,1)
+    Pulses.attach(listener,3,block,1)
+    let size:[u64;2]=[0,32]
+    let _=Pulses.fill(Launch.address_of(info),size,16)
+    let code=Pulses.method_code(Launch.native_class(listener),Launch.sel(c"pulpAnswer:"))
+    let parts:[u64;4]=[Pulses.find(0xfffffffffffffffe,c"_NSConcreteGlobalBlock"),0x10000000,code,Launch.address_of(info)]
+    let _=Pulses.fill(Launch.address_of(block),parts,32)
+    let center=Pulses.center(Pulses.centers())
+    Pulses.delegate(center,listener)
+    Pulses.ask(center,4,Launch.address_of(block))
+}
+
+// Say what has just ended. A newer note replaces the older one.
+fn announce(s:Session) needs { Desktop, Pulses } {
+    let note=Desktop.make(Pulses.contents())
+    Pulses.headline(note,text_object(if s.rest!=0 {c"Focus done"} else if s.phase==1 {c"Break over"} else {c"Time’s up"}))
+    Pulses.message(note,text_object(if s.rest==2 {c"Your long break has started."} else if s.rest==1 {c"Your short break has started."} else if s.phase==1 {c"The next focus has started."} else {c"Your break is over. Start the next focus when you’re ready."}))
+    Pulses.send(Pulses.center(Pulses.centers()),Pulses.request(Pulses.requests(),text_object(c"pulp.turn"),note,.None),.None)
+    Desktop.release(note)
+}
+
+// Which chime a change deserves: 0 none, 1 start, 2 pause, 3 finish.
+// Only time running out is a finish. Resetting or starting a break by hand is not.
+fn signal(before: i64, phase: i64, turned: bool, chosen: bool) -> i64 {
+    if !chosen && (turned || (before==1 && phase==0)) { return 3 }
+    if before==phase && !turned { return 0 }
+    if phase==1 { 1 } else if phase==2 { 2 } else { 0 }
+}
+
+test "only time running out sounds the finish chime" {
+    assert signal(1,1,true,false)==3 && signal(1,0,true,false)==3
+    // The Mac slept through a whole focus and its break.
+    assert signal(1,0,false,false)==3
+    assert signal(1,0,true,true)==0
+    assert signal(0,1,true,true)==1 && signal(0,1,false,true)==1
+    assert signal(1,2,false,true)==2 && signal(1,1,false,false)==0
+}
+
+// A session on disk. Its end is a wall-clock time, so it keeps counting while Pulp is closed.
+@derive(Copy)
+struct Saved { phase:i64 = 0, rest:i64 = 0, length:i64 = 0, left:i64 = 0, end:i64 = 0 }
+
+fn save_session(s:Session) needs { Desktop } {
+    remember(c"heldPhase",if s.phase==1 || s.phase==2 {s.phase} else {0})
+    if s.phase!=1 && s.phase!=2 { return }
+    remember(c"heldRest",s.rest)
+    remember(c"heldLength",s.duration)
+    remember(c"heldLeft",s.left)
+    remember(c"heldEnd",millis(0)+s.deadline-millis(6))
+}
+
+fn saved_session() -> Saved needs { Desktop } {
+    Saved { phase:preference(c"heldPhase",0), rest:preference(c"heldRest",0), length:preference(c"heldLength",0), left:preference(c"heldLeft",0), end:preference(c"heldEnd",0) }
+}
+
+fn revive(mut s:Session,saved:Saved,wall:i64,now:i64) -> bool {
+    if (saved.phase!=1 && saved.phase!=2) || saved.rest<0 || saved.rest>2 || saved.length<1 || saved.length>35999 { return false }
+    s.duration=saved.length
+    s.rest=saved.rest
+    s.phase=saved.phase
+    s.left=std.num.clamp(saved.left,1,saved.length*1000)
+    // A changed system clock must not stretch the session.
+    s.deadline=now+std.num.min(saved.end-wall,saved.length*1000)
+    // Do not run unattended rounds for the time Pulp was closed.
+    let automatic=s.automatic
+    s.automatic=0
+    let _=cycle(mut s,0,0,now)
+    s.automatic=automatic
+    s.angle=s.duration.to_f64()/60.0
+    true
+}
+
+test "a session survives closing the app" {
+    let running=Saved { phase:1, rest:0, length:1500, left:1500000, end:5000000 }
+    let s=Session {}
+    assert revive(mut s,running,4400000,70)
+    assert s.phase==1 && s.left==600000 && s.duration==1500
+    // Focus ended 60 seconds ago, so a minute of the break is gone.
+    let later=Session {}
+    assert revive(mut later,running,5060000,70)
+    assert later.phase==1 && later.rest==1 && later.left==240000 && later.completed==1
+    // The next day it simply waits, even when focus starts by itself.
+    let tomorrow=Session { automatic:1 }
+    assert revive(mut tomorrow,running,90000000,70)
+    assert tomorrow.phase==0 && tomorrow.rest==0 && tomorrow.left==1500000 && tomorrow.automatic==1
+    let paused=Session {}
+    assert revive(mut paused,Saved { phase:2, rest:1, length:300, left:120000, end:0 },90000000,70)
+    assert paused.phase==2 && paused.rest==1 && paused.left==120000
+    let damaged=Session {}
+    assert !revive(mut damaged,Saved { phase:1, length:99999 },0,0) && !revive(mut damaged,Saved {},0,0)
+    assert damaged.phase==0 && damaged.duration==1500
+    // The clock was set back a day.
+    let back=Session {}
+    assert revive(mut back,running,-80000000,70) && back.left==1500000
+}

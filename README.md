@@ -26,6 +26,7 @@ Run **`pulp`** to open it. Homebrew gets [Blood](https://github.com/anomalyco/bl
 - **Tap the stem** to start, pause or resume. A glass chime marks each transition.
 - **Choose your rhythm.** Start with 25 minutes of focus, a 5-minute break and a longer break every fourth round. Customize each interval and auto-start.
 - **Move the glass** to a corner, pin it above your work or hide it and follow the countdown in the menu bar.
+- **Close it** and your session keeps its place. macOS can notify you when time is up.
 - **Stir the liquid** with your pointer or drag the tomato to make it slosh. Small bubbles rise while the timer runs.
 - **Pick a soundtrack.** Press the radio button for lo-fi radio, choose white or brown noise, or add your own station.
 - **Start from your launcher** with Raycast, Tinycast or any app that opens links.

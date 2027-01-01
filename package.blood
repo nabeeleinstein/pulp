@@ -10,6 +10,7 @@ Package {
             "NSCursor","openHandCursor","resizeLeftRightCursor","pointingHandCursor","addCursorRect:cursor:",
             "NSMenuItem","separatorItem","addItem:","setKeyEquivalent:",
             "class",
+            "objc_setAssociatedObject","objc_getAssociatedObject","class_getMethodImplementation","dlsym","numberWithUnsignedLongLong:","unsignedLongLongValue","NSTimer","timerWithTimeInterval:target:selector:userInfo:repeats:","addTimer:forMode:","pulp_beat","pulp_answer","pulp_present","NSMethodSignature","signatureWithObjCTypes:","NSInvocation","invocationWithMethodSignature:","setArgument:atIndex:","invokeWithTarget:","setDelegate:","UNUserNotificationCenter","currentNotificationCenter","requestAuthorizationWithOptions:completionHandler:","UNMutableNotificationContent","setBody:","UNNotificationRequest","requestWithIdentifier:content:trigger:","addNotificationRequest:withCompletionHandler:",
             "performSelector:withObject:afterDelay:inModes:",
             "containsString:",
             "NSStackView","setOrientation:","setSpacing:","addArrangedSubview:","widthAnchor","constraintEqualToConstant:","setActive:","textFieldWithString:","checkboxWithTitle:target:action:","state","setInformativeText:","setNextKeyView:","setLineWidth:","setLineCapStyle:","setStroke","stroke","setBorderWidth:","setBorderColor:","setAttributedTitle:","drawAtPoint:withAttributes:","sizeWithAttributes:",
@@ -49,6 +50,6 @@ Package {
             "NSImageView", "initWithFrame:", "setImage:", "setImageScaling:", "setContentView:",
             "NSBezierPath", "bezierPath", "moveToPoint:", "lineToPoint:", "curveToPoint:controlPoint1:controlPoint2:", "closePath", "addClip",
         ]
-        macos: Link { frameworks: ["AppKit", "Foundation", "AVFoundation","CoreGraphics","Carbon","QuartzCore"], libs: ["compression"] }
+        macos: Link { frameworks: ["AppKit", "Foundation", "AVFoundation","CoreGraphics","Carbon","QuartzCore","UserNotifications"], libs: ["compression"] }
     }
 }
