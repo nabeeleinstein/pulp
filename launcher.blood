@@ -61,6 +61,9 @@ extern service Launch {
     @objc("setMenu:") fn set_menu(o:Handle,m:Handle)
     @objc("performActionForItemAtIndex:") fn perform(o:Handle,i:i64)
     @objc("setItem:") fn menu_item(o:Handle,i:Handle)
+    @c_symbol("pulp_space") fn space_impl() -> std.ffi.CFn<fn(Handle,Handle,Handle) -> ()>
+    @c_symbol("pulp_cursors") fn cursor_impl() -> std.ffi.CFn<fn(Handle,Handle) -> ()>
+    fn attach_cursors(cls:Handle,sel:Handle,imp:std.ffi.CFn<fn(Handle,Handle) -> ()>,types:std.ffi.CStr) -> u8 = "class_addMethod"
     @c_symbol("pulp_pick") fn picker() -> std.ffi.CFn<fn(Handle,Handle,Handle) -> ()>
     fn bind_pick(cls:Handle,sel:Handle,imp:std.ffi.CFn<fn(Handle,Handle,Handle) -> ()>,types:std.ffi.CStr) -> u8 = "class_addMethod"
     @objc_class("NSMenu") fn menus() -> Handle
@@ -101,14 +104,18 @@ fn launcher_start() -> Handle needs { Desktop, Launch } {
     let method=Launch.sel(c"handlePulp:reply:")
     assert Launch.add(cls,method,Launch.handler(),c"v@:@@")==1
     assert Launch.bind_pick(cls,Launch.sel(c"pulpPick:"),Launch.picker(),c"v@:@")==1
+    assert Launch.bind_pick(cls,Launch.sel(c"pulpSpace:"),Launch.space_impl(),c"v@:@")==1
     Launch.install(cls)
     let listener=Desktop.make(cls)
+    let notices=Desktop.notices(Desktop.space(Desktop.spaces()))
+    Desktop.observe(notices,listener,Launch.sel(c"pulpSpace:"),text_object(c"NSWorkspaceActiveSpaceDidChangeNotification"),.None)
     Launch.bind(Launch.manager(Launch.managers()),listener,method,0x4755524c,0x4755524c)
     listener
 }
 
 fn launcher_end(listener: Handle) needs { Desktop, Launch } {
     Launch.unbind(Launch.manager(Launch.managers()),0x4755524c,0x4755524c)
+    Desktop.unobserve(Desktop.notices(Desktop.space(Desktop.spaces())),listener)
     Desktop.release(listener)
 }
 
@@ -157,6 +164,33 @@ pub fn pick(_obj:Handle,_sel:Handle,item:Handle) {
         let message=Launch.command(Desktop.events(),15,xy(0.0,0.0),0,0.0,0,0,1701,code,payload)
         Desktop.post(Desktop.shared(Desktop.application()),message,true)
     }
+}
+
+// Frost belongs to the window it was raised behind, so a new Space clears it.
+@c_fn("pulp_space")
+pub fn space_changed(_obj:Handle,_sel:Handle,_note:Handle) {
+    provide { Desktop, Launch } {
+        let message=Launch.command(Desktop.events(),15,xy(0.0,0.0),0,0.0,0,0,1701,50,0)
+        Desktop.post(Desktop.shared(Desktop.application()),message,false)
+    }
+}
+
+// AppKit asks for these whenever the window needs its cursor map.
+@c_fn("pulp_cursors")
+pub fn cursor_rects(view:Handle,_selector:Handle) {
+    provide { Desktop } {
+        let set=Desktop.cursors()
+        Desktop.cursor_zone(view,BoxRect {x:26.0,y:94.0,w:198.0,h:104.0},Desktop.open_hand(set))
+        Desktop.cursor_zone(view,BoxRect {x:42.0,y:56.0,w:166.0,h:32.0},Desktop.sideways(set))
+        Desktop.cursor_zone(view,BoxRect {x:67.0,y:197.0,w:116.0,h:63.0},Desktop.finger(set))
+    }
+}
+
+fn root_class() -> Handle needs { Launch, Desktop } {
+    let cls=Launch.subclass(Desktop.views(),c"PulpBloodView",0)
+    assert Launch.attach_cursors(cls,Launch.sel(c"resetCursorRects"),Launch.cursor_impl(),c"v@:")==1
+    Launch.install(cls)
+    cls
 }
 
 fn option(menu:Handle,target:Handle,title:std.ffi.CStr,code:i64) needs { Desktop, Launch } {

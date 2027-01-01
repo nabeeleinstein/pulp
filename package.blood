@@ -4,6 +4,9 @@ Package {
     entry: "pulp.main"
     ffi: Ffi {
         symbols: [
+            "scrollingDeltaX","phase","NSBeep","screens","screen","setFrame:display:","accessibilityDisplayShouldReduceTransparency",
+            "notificationCenter","addObserver:selector:name:object:","removeObserver:","pulp_space","pulp_cursors",
+            "NSCursor","openHandCursor","resizeLeftRightCursor","pointingHandCursor","addCursorRect:cursor:",
             "NSMenuItem","separatorItem","addItem:","setKeyEquivalent:",
             "class",
             "performSelector:withObject:afterDelay:inModes:",

@@ -162,6 +162,21 @@ extern service Desktop {
     @objc("setFont:") fn style(o:Handle,f:Handle)
     @objc("setHidden:") fn hidden(o:Handle,h:bool)
     @objc("scrollingDeltaY") fn scroll(o:Handle) -> f64
+    @objc("scrollingDeltaX") fn scroll_across(o:Handle) -> f64
+    @objc("phase") fn stroke_phase(o:Handle) -> u64
+    fn beep() = "NSBeep"
+    @objc("screens") fn all_screens(c:Handle) -> Handle
+    @objc("screen") fn screen_of(win:Handle) -> Option<Handle>
+    @objc("setFrame:display:") fn reframe(win:Handle,move r:BoxRect,now:bool)
+    @objc("accessibilityDisplayShouldReduceTransparency") fn solid(space:Handle) -> bool
+    @objc("notificationCenter") fn notices(space:Handle) -> Handle
+    @objc("addObserver:selector:name:object:") fn observe(o:Handle,who:Handle,sel:Handle,name:Handle,from:Option<Handle>)
+    @objc("removeObserver:") fn unobserve(o:Handle,who:Handle)
+    @objc_class("NSCursor") fn cursors() -> Handle
+    @objc("openHandCursor") fn open_hand(c:Handle) -> Handle
+    @objc("resizeLeftRightCursor") fn sideways(c:Handle) -> Handle
+    @objc("pointingHandCursor") fn finger(c:Handle) -> Handle
+    @objc("addCursorRect:cursor:") fn cursor_zone(v:Handle,move r:BoxRect,c:Handle)
     @objc_class("AVAudioPlayer") fn players() -> Handle
     @objc_class("NSURL") fn urls() -> Handle
     @objc("fileURLWithPath:") fn url(c:Handle,p:Handle) -> Handle
@@ -278,13 +293,13 @@ pub fn main() -> u8 {
             let _=Desktop.restore_position(win,key)
             let _=Desktop.autosave(win,key)
         }
-        Desktop.level(win,3)
+        Desktop.level(win,0)
         Desktop.tracking(win,true)
         Desktop.spaces_mode(win,257)
         Desktop.hides(win,false)
         let view=Desktop.init_view(Desktop.alloc(Desktop.image_view()),BoxRect {x:0.0,y:42.0,w:250.0,h:232.0})
         Desktop.scaling(view,1)
-        let root=Desktop.init_view(Desktop.alloc(Desktop.views()),bounds)
+        let root=Desktop.init_view(Desktop.alloc(root_class()),bounds)
         Desktop.content(win,root)
         Desktop.add(root,view)
         Desktop.release(root)

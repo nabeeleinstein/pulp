@@ -57,6 +57,11 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
     let settings_button=control(root,listener,18,c"Settings",BoxRect {x:202.0,y:5.0,w:46.0,h:44.0})
     let sound_button=control(root,listener,37,c"Sound",BoxRect {x:1.0,y:228.0,w:46.0,h:46.0})
     let frost_button=control(root,listener,12,c"Frost",BoxRect {x:202.0,y:228.0,w:46.0,h:46.0})
+    tip_zone(root,c"Drag to move · Sweep to stir · Right-click for options",BoxRect {x:15.0,y:104.0,w:220.0,h:85.0})
+    tip_zone(root,c"Drag or scroll to set minutes · Shift for seconds",BoxRect {x:40.0,y:56.0,w:170.0,h:37.0})
+    Desktop.hint_view(clock,text_object(c"Click to type minutes or m:ss"))
+    Desktop.hint_view(sound_button,text_object(c"Toggle focus audio"))
+    Desktop.hint_view(frost_button,text_object(c"Toggle frost"))
     let veil=veil_window()
     let frozen=false
     let ripples=preference(c"dry",0)==0
@@ -65,7 +70,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
     Desktop.style(break_label,rounded(10.0))
     Desktop.hidden(break_label,true)
     let shortcut=!probe && !buttons_test && install_frost_key()
-    let top=preference(c"unpinned",0)==0
+    let top=preference(c"pinned",0)==1
     Desktop.level(win,if top {3} else {0})
     let status=Launch.status(Launch.system_bar(Launch.bars()),-1.0)
     Desktop.leading(Launch.bar_button(status),2)
@@ -73,6 +78,9 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
     let refresh_menu=true
     let turning=false
     let start_x:f64=0.0
+    let circular=false
+    let bearing:f64=0.0
+    let last_click:f64=0.0
     let invite:f64= -4.0
     let stem_down=false
     let brown=clip(c"Brown")
@@ -95,6 +103,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
         s.long_break=preference(c"long",900)
         s.automatic=preference(c"auto",0)
         s.every=preference(c"every",4)
+        s.completed=preference(c"completed",0)%std.num.max(1,s.every)
         let _=cycle(mut s,1,s.focus,0)
         s.angle=s.focus.to_f64()/60.0
     }
@@ -107,7 +116,6 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
     let original_top=top
     let controls=false
     let field=duration_entry(root)
-    let stem_animating=false
     let editing=false
     let editor_had_focus=false
     let station_failed=false
@@ -259,8 +267,9 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                 if help is .Some(panel) { assert !Desktop.visible(panel) }
                 post_pointer(app,win,1,125.0,28.0,now)
             }
+            if stage==32 && !frozen { command=12 }
             if stage==33 {
-                assert editing
+                assert editing && frozen
                 Desktop.write(field,text_object(c"0:01"))
                 command=47
             }
@@ -271,6 +280,8 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                 Desktop.press(stem_button,.None)
             }
             if stage==39 {
+                // Frost clears itself when focus turns into a break.
+                assert !frozen && !Desktop.visible(veil)
                 Desktop.background(win,Desktop.white(Desktop.color()))
                 assert s.rest==1
                 s.deadline+=2100
@@ -312,6 +323,19 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                 s.focus=1500
                 command=4
             }
+            if stage==59 {
+                // Posted to the front of the queue, so the release goes in first.
+                post_pointer(app,win,2,200.0,70.0,now+0.1)
+                for i in 0..5 {
+                    let t=(5-i).to_f64()
+                    post_pointer(app,win,6,125.0+t*15.0,70.0,now+t*0.016)
+                }
+                post_pointer(app,win,1,125.0,70.0,now)
+            }
+            if stage==60 {
+                assert !turning && s.phase==0 && s.duration>1500 && !dial.springing
+                command=4
+            }
             if stage==61 {
                 assert s.every==3 && s.automatic==1
                 assert s.stem_offset==0.0
@@ -335,8 +359,9 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                 assert Desktop.playing(test_player) && Desktop.elapsed(test_player)>0.0
                 Desktop.stop(test_player)
             }
+            // Each post goes to the front of the queue, so the newest goes in first.
             for i in 0..6 {
-                let t = i.to_f64()
+                let t = (5-i).to_f64()
                 post_pointer(app,win,5,70.0+t*20.0,94.0,now-0.08+t*0.016)
             }
             injected = true
@@ -362,7 +387,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
             running = false
         }
         let in_sight=probe || buttons_test || (Desktop.visible(win) && (Desktop.occlusion(win) & 2)!=0)
-        let due = if m.dragging || (in_sight && (m.active || now-invite<3.2 || s.stem_offset!=0.0)) || probe {
+        let due = if m.dragging || (in_sight && (m.active || now-invite<3.2 || s.stem_offset!=0.0 || dial.springing)) || probe {
             Desktop.after(Desktop.dates(),std.num.max(0.0,period-(now-last)))
         } else {
             if command!=0 || sync_source || buttons_test || controls || visible || (in_sight && s.phase==1 && s.rising) { Desktop.after(Desktop.dates(),0.08) } else if s.phase==1 || noise { Desktop.after(Desktop.dates(),0.5) } else { Desktop.future(Desktop.dates()) }
@@ -389,6 +414,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                     let jump:i64=if (Desktop.modifiers(e) & 131072)!=0 {1} else {60}
                     let target=s.duration+if Desktop.key(e)==123 {-jump} else {jump}
                     let _=cycle(mut s,1,target,0)
+                    dial=Dial { initial:s.duration }
                     s.angle=s.duration.to_f64()/60.0
                     m.active=true
                 }
@@ -397,14 +423,35 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                 if Desktop.key(e)==53 { command=19; controls=false }
                 if Desktop.key(e)==15 || Desktop.key(e)==29 { command=4 }
                 if Desktop.key(e)==12 && (Desktop.modifiers(e) & 1048576)!=0 { command=17 }
-            } else if kind==22 && !editing && s.phase==0 && Desktop.inertia(e)==0 {
-                if now-dial.last_turn>0.32 || dial.fine!=((Desktop.modifiers(e) & 131072)!=0) { dial=Dial { initial:s.duration, fine:(Desktop.modifiers(e) & 131072)!=0 } }
-                let delta=wheel_delta(mut dial,Desktop.scroll(e),Desktop.precise(e))
-                if delta!=0.0 {
-                    let target=adjust(mut s,mut dial,delta,true,now)
-                    if haptics && target!=s.duration { click_stop(s,dial) }
-                    let _ = cycle(mut s,1,target,(Desktop.nanos(6)/1000000).to_i64())
+            } else if kind==22 && !editing && !turning && s.phase==0 && Desktop.inertia(e)==0 {
+                // Time the stroke by its events. The loop may have slept since it read the clock.
+                let at=Desktop.stamp(e)
+                let phase=Desktop.stroke_phase(e)
+                let fine=(Desktop.modifiers(e) & 131072)!=0
+                if (phase & 24)!=0 {
+                    // The fingers left the trackpad, or the stroke was cancelled.
+                    dial.last_scroll=0.0
+                    dial.detent=0.0
+                    dial.pressure=0.0
+                    dial.remainder=0.0
+                    dial.gesture=false
+                    relax(s,mut dial,at)
+                    let_go(mut s,mut dial)
                     m.active=true
+                } else {
+                    let across=Desktop.scroll_across(e)
+                    let down=Desktop.scroll(e)
+                    let amount=if std.f64.abs(across)>std.f64.abs(down) {across} else {down}
+                    if amount!=0.0 {
+                        if dial.last_scroll==0.0 || at-dial.last_scroll>0.25 || (phase & 1)!=0 || dial.fine!=fine { grip(mut s,mut dial,fine) }
+                        dial.gesture=phase!=0
+                        dial.last_scroll=at
+                        let target=scroll_by(mut s,mut dial,amount,Desktop.precise(e),at)
+                        if haptics && (target!=s.duration || dial.landmark) { click_stop(target,dial,mut last_click,at) }
+                        let _ = cycle(mut s,1,target,(Desktop.nanos(6)/1000000).to_i64())
+                        if dial.detent!=0.0 { relax(s,mut dial,at) }
+                        m.active=true
+                    }
                 }
             } else if kind==1 {
                 Desktop.front(win,.None)
@@ -428,8 +475,13 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                     command=10
                 } else if hit.y>=51.0 && hit.y<=87.0 && s.phase==0 {
                     turning=true
+                    circular=false
                     start_x=hit.x
-                    dial=Dial { initial:s.duration, fine:(Desktop.modifiers(e) & 131072)!=0 }
+                    bearing=std.f64.atan2(165.0-hit.y,hit.x-125.0)
+                    grip(mut s,mut dial,(Desktop.modifiers(e) & 131072)!=0)
+                } else if hit.y>=51.0 && hit.y<=87.0 && std.f64.abs(hit.x-124.0)<86.0 {
+                    // A running timer keeps its dial locked.
+                    turning=false
                 } else if (hit.y>190.0 && std.f64.abs(hit.x-125.0)<62.0) {
                     stem_down=true
                     Desktop.press(stem_button,.None)
@@ -444,24 +496,38 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
                 Desktop.begin_drag(win,e)
                 }
             } else if kind==6 && turning {
+                let at=Desktop.stamp(e)
                 let point=Desktop.position(e)
-                let target=adjust(mut s,mut dial,point.x-start_x,false,now)
-                    if haptics && target!=s.duration { click_stop(s,dial) }
+                let angle=std.f64.atan2(165.0-point.y,point.x-125.0)
+                if point.y>108.0 { circular=true }
+                let travel=if circular { arc(bearing,angle) } else { point.x-start_x }
+                bearing=angle
                 start_x=point.x
-                let _=cycle(mut s,1,target,(Desktop.nanos(6)/1000000).to_i64())
-                m.active=true
+                if travel!=0.0 && s.phase==0 {
+                    let target=adjust(mut s,mut dial,travel,false,at)
+                    if haptics && (target!=s.duration || dial.landmark) { click_stop(target,dial,mut last_click,at) }
+                    let _=cycle(mut s,1,target,(Desktop.nanos(6)/1000000).to_i64())
+                    if dial.detent!=0.0 { relax(s,mut dial,at) }
+                    m.active=true
+                }
             } else if kind==2 && stem_down {
                 stem_down=false
                 m.active=true
             } else if kind==2 && turning {
                 turning=false
+                let_go(mut s,mut dial)
+                if s.phase==0 { release(mut s,mut dial) }
+                m.active=true
             } else if kind==2 || kind==6 {
                 // Do not replay queued positions. A release can be swallowed by macOS.
                 let _ = kind
             } else if kind==9 {
                 controls=false
                 m.last=0.0
+                Desktop.deliver(app,e)
             } else if (kind==5 || kind==8) && !m.dragging {
+                // Tips and cursor areas are AppKit's. It needs to see the pointer too.
+                Desktop.deliver(app,e)
                 let p = Desktop.position(e)
                 controls=probe || buttons_test || ((p.y<61.0 || p.y>213.0) && (p.x<62.0 || p.x>188.0))
                 if ripples && !Desktop.reduced(workspace) && stir(mut s,mut m,p.x,274.0-p.y,Desktop.stamp(e)) {
@@ -580,16 +646,20 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
             let _=Desktop.open_link(workspace,Desktop.address(Desktop.addresses(),text_object(c"https://laut.fm/lofi-beats")))
         }
         if command==17 { running=false }
-        if command==11 { top = !top; if !buttons_test { remember(c"unpinned",if top {0} else {1}) } }
-        if command==12 || ((command==19 || command==4) && frozen) {
-            frozen = !frozen
+        if command==11 { top = !top; if !buttons_test { remember(c"pinned",if top {1} else {0}) } }
+        if command==12 || ((command==19 || command==4 || command==50) && frozen) {
             if frozen {
-                let selected=focus_window()
-                if selected>0 { Desktop.behind(veil,-1,selected) } else { Desktop.show(veil) }
-            } else { Desktop.hide(veil,.None) }
+                frozen=false
+                Desktop.hide(veil,.None)
+            } else if focus_window(win) is .Some(target) {
+                frozen=true
+                Desktop.reframe(veil,target.screen,false)
+                Desktop.alpha(veil,if Desktop.solid(workspace) {0.25} else {0.91})
+                Desktop.behind(veil,-1,target.window)
+            } else { Desktop.beep() }
             badge(frost,if frozen {c"snowflake.circle.fill"} else {c"snowflake.circle"})
         }
-        if command==11 || command==12 || command==19 || command==4 { Desktop.level(win,if frozen || top {3} else {0}) }
+        if command==11 || command==12 || command==19 || command==4 || command==50 { Desktop.level(win,if frozen || top {3} else {0}) }
         if command==13 && durations(mut s,buttons_test) {
             if s.phase==0 {
                 dial=Dial { initial:s.duration }
@@ -672,10 +742,20 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
         let stamp = Desktop.seconds(process)
         if !probe {
             let instant=(Desktop.nanos(6)/1000000).to_i64()
-            let action=if command==4 {3} else if command==9 || (command==1 && (s.phase==0 || s.phase==3)) || (command==2 && s.phase==1) || (command==3 && s.phase==2) {2} else {0}
+            let action:i64=if command==4 {3} else if command==9 || (command==1 && (s.phase==0 || s.phase==3)) || (command==2 && s.phase==1) || (command==3 && s.phase==2) {2} else {0}
             let before=s.phase
             let rest_before=s.rest
+            if action==2 && s.phase==0 && !dial.loose { grip(mut s,mut dial,false) }
             let shown=cycle(mut s,action,0,instant)
+            if rest_before!=s.rest {
+                if !buttons_test { remember(c"completed",s.completed) }
+                if frozen {
+                    frozen=false
+                    Desktop.hide(veil,.None)
+                    badge(frost,c"snowflake.circle")
+                    Desktop.level(win,if top {3} else {0})
+                }
+            }
             if old_duration!=s.duration && s.phase==0 && s.duration>60 && action==0 && !Desktop.reduced(workspace) { invite=stamp }
             if action!=0 || s.phase!=0 || s.duration<=60 || Desktop.reduced(workspace) { invite= -4.0 }
             let height=if Desktop.reduced(workspace) {0.0} else if stem_down { -2.5 } else {lift(stamp-invite)}
@@ -698,8 +778,12 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: H
             }
             if in_sight && s.phase==1 && s.rising && stamp-last>=0.08 { m.active=true }
         }
-        if (in_sight || m.dragging) && (m.active || m.dragging) && stamp-last>=period {
+        if (in_sight || m.dragging) && (m.active || m.dragging || dial.springing) && stamp-last>=period {
             let reduce = Desktop.reduced(workspace)
+            if dial.springing {
+                recoil(mut s,mut dial,stamp,reduce)
+                m.active=true
+            }
             if m.dragging {
 
                 let rect = Desktop.bounds(win)

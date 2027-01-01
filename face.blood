@@ -85,10 +85,10 @@ fn veil_window() -> Handle needs { Desktop } {
     let blur=Desktop.init_view(Desktop.alloc(Desktop.effects()),BoxRect {x:0.0,y:0.0,w:area.w,h:area.h})
     Desktop.blending(blur,0)
     Desktop.state(blur,1)
-    Desktop.material(blur,18)
+    Desktop.material(blur,5)
     Desktop.content(veil,blur)
     Desktop.release(blur)
-    Desktop.alpha(veil,0.73)
+    Desktop.spaces_mode(veil,72)
     veil
 }
 
@@ -120,29 +120,60 @@ fn property_number(row:Handle,key:std.ffi.CStr) -> i64 needs { Desktop } {
     -1
 }
 
-fn focus_window() -> i64 needs { Desktop } {
+@derive(Copy)
+struct Front {
+    window:i64
+    screen:BoxRect
+}
+
+fn encloses(r:BoxRect,x:f64,y:f64) -> bool { x>=r.x && x<r.x+r.w && y>=r.y && y<r.y+r.h }
+
+// The front regular window and the usable area of the display that holds its centre.
+fn focus_window(win:Handle) -> Option<Front> needs { Desktop } {
+    let found:Option<Front> = .None
     if Desktop.window_list(17,0) is .Some(windows) {
-        let selected:i64=0
         let pid=Desktop.own_pid().to_i64()
         for index in 0..Desktop.count(windows) {
             let row=Desktop.at(windows,index)
             if property_number(row,c"kCGWindowLayer")!=0 || property_number(row,c"kCGWindowOwnerPID")==pid { continue }
             if Desktop.get(row,text_object(c"kCGWindowBounds")) is .Some(bounds) {
-                if property_number(bounds,c"Width")<110 || property_number(bounds,c"Height")<80 { continue }
-                selected=property_number(row,c"kCGWindowNumber")
+                let w=property_number(bounds,c"Width")
+                let h=property_number(bounds,c"Height")
+                if w<110 || h<80 { continue }
+                // Core Graphics measures down from the top of the first display.
+                let displays=Desktop.all_screens(Desktop.screens())
+                let first=Desktop.bounds(Desktop.at(displays,0))
+                let x=property_number(bounds,c"X").to_f64()+w.to_f64()/2.0
+                let y=first.y+first.h-property_number(bounds,c"Y").to_f64()-h.to_f64()/2.0
+                let area=if Desktop.screen_of(win) is .Some(own) { Desktop.usable(own) } else { Desktop.usable(Desktop.screen(Desktop.screens())) }
+                for n in 0..Desktop.count(displays) {
+                    let display=Desktop.at(displays,n)
+                    if encloses(Desktop.bounds(display),x,y) { area=Desktop.usable(display) }
+                }
+                found = .Some(Front { window:property_number(row,c"kCGWindowNumber"), screen:area })
                 break
             }
         }
         Desktop.release(windows)
-        return selected
     }
-    0
+    found
 }
 
-fn click_stop(s:Session,d:Dial) needs { Desktop } {
-    if d.landmark || s.duration%300==0 {
-        Desktop.tap(Desktop.performer(Desktop.taps()),if d.landmark {0} else {1},1)
-    }
+// Landmarks and zero are always felt. Trackpad strokes stay quiet between them.
+fn click_stop(target:i64,d:Dial,mut last:f64,now:f64) needs { Desktop } {
+    let firm=d.landmark || target==0
+    let major=target%300==0
+    if !firm && (d.gesture || (!major && now-last<=0.085)) { return }
+    Desktop.tap(Desktop.performer(Desktop.taps()),if firm {0} else if major {2} else {1},1)
+    last=now
+}
+
+// A bare view only carries its tip. Clicks are routed by the event loop.
+fn tip_zone(root:Handle,text:std.ffi.CStr,move area:BoxRect) needs { Desktop } {
+    let zone=Desktop.init_view(Desktop.alloc(Desktop.plain_view()),area)
+    Desktop.hint_view(zone,text_object(text))
+    Desktop.add(root,zone)
+    Desktop.release(zone)
 }
 
 // The symbol is the artwork. A separate transparent NSButton gives each
