@@ -41,21 +41,58 @@ fn bank(mut s: Session, mut m: Motion, x: f64, y: f64, reduce: bool) -> bool {
     true
 }
 
-fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Session, src: [u8], mut pixels: [u8], probe: bool) needs { Desktop, Launch, std.sys.Stdio } {
+fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mask: Handle, mut s: Session, src: [u8], mut pixels: [u8], probe: bool, buttons_test: bool) needs { Desktop, Launch, std.sys.Stdio } {
     let root=Desktop.parent(view)
-    let clock=caption(root,c"25:00",42.0,0.0,166.0,31.0)
-    let reset=caption(root,c"↺",4.0,6.0,36.0,21.0)
-    let toggle=caption(root,c"▶",210.0,6.0,36.0,19.0)
-    let sound=caption(root,c"♫",4.0,232.0,36.0,21.0)
-    let close=caption(root,c"×",210.0,232.0,36.0,22.0)
-    let file=Desktop.asset(Desktop.bundle(Desktop.bundles()),text_object(c"Brown"),text_object(c"m4a"))
-    let player=Desktop.audio(Desktop.alloc(Desktop.players()),Desktop.url(Desktop.urls(),file),0)
+    let area=Desktop.tracking_zone(Desktop.alloc(Desktop.zones()),BoxRect {x:0.0,y:0.0,w:250.0,h:274.0},131,root,.None)
+    Desktop.track_area(root,area)
+    Desktop.release(area)
+    let clock=caption(root,c"25:00",31.0,6.0,188.0,34.0)
+    digits(clock,1500)
+    let reset=icon(root,c"arrow.counterclockwise",14.0,18.0)
+    let more=icon(root,c"ellipsis.circle",216.0,18.0)
+    let sound=icon(root,c"radio",14.0,244.0)
+    let frost=icon(root,c"snowflake.circle",216.0,244.0)
+    let veil=veil_window()
+    let frozen=false
+    let break_label=caption(root,c"",51.0,42.0,148.0,10.0)
+    Desktop.style(break_label,rounded(10.0))
+    Desktop.hidden(break_label,true)
+    let top=preference(c"unpinned",0)==0
+    Desktop.level(win,if top {3} else {0})
+    let status=Launch.status(Launch.system_bar(Launch.bars()),-1.0)
+    Desktop.show_image(Launch.bar_button(status),Desktop.symbol(Desktop.image(),text_object(c"timer"),.None))
+    let refresh_menu=true
+    let turning=false
+    let start_x:f64=0.0
+    let brown=clip(c"Brown")
+    let white=clip(c"White")
+    let beginning=clip(c"Start")
+    let pause_cue=clip(c"Pause")
+    let finish=clip(c"Finish")
+    let player=brown
+    let radio:Option<Handle> = .None
+    let volume=preference(c"volume",49)-1
+    let source=if buttons_test {1} else {preference(c"source",1)}
+    let cues=!buttons_test && preference(c"silent",0)==0
+    if !probe && !buttons_test {
+        s.focus=preference(c"focus",1500)
+        s.short_break=preference(c"short",300)
+        s.long_break=preference(c"long",900)
+        s.automatic=preference(c"auto",0)
+        s.every=preference(c"every",4)
+        let _=cycle(mut s,1,s.focus,0)
+        s.angle=s.focus.to_f64()/60.0
+    }
     let noise=false
-    let pinned=false
+    let armed=!buttons_test && preference(c"enabled",0)==1
+    let muted=preference(c"muted",0)==1
+    let cue_level=preference(c"chimes",59)-1
+    let sync_source=false
+    let stage:i64=0
     let controls=false
     let visible=true
     let previous:i64 = -1
-    let dial=Dial { initial:1500 }
+    let dial=Dial { initial:s.duration }
     let mode = text_object(c"kCFRunLoopDefaultMode")
     let process = Desktop.process(Desktop.processes())
     let workspace = Desktop.space(Desktop.spaces())
@@ -71,13 +108,82 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
     let wetted = false
     let frames: u64 = 0
     let running = true
+    let test_limit=began+8.0
     let period: f64 = 1.0/45.0
     while running {
         let pool = Desktop.make(Desktop.pool())
         let command:i64=0
+        if refresh_menu {
+            let options=make_menu(listener,s,top,armed || noise,frozen)
+            Launch.set_menu(status,options)
+            Desktop.release(options)
+            refresh_menu=false
+        }
         let now = Desktop.seconds(process)
+        if buttons_test && now>test_limit { assert false }
+        if buttons_test && now-began>6.0 { assert false }
+        if buttons_test && now-began>0.25+stage.to_f64()*0.23 {
+            if stage==0 { post_pointer(app,win,5,22.0,243.0,now) }
+            if stage==1 {
+                assert visible
+                post_pointer(app,win,1,125.0,233.0,now)
+            }
+            if stage==2 {
+                assert s.phase==1
+                post_pointer(app,win,1,125.0,233.0,now)
+            }
+            if stage==3 {
+                assert s.phase==2
+                post_pointer(app,win,1,24.0,28.0,now)
+            }
+            if stage==4 {
+                assert s.phase==0 && s.left==1500000
+                post_pointer(app,win,1,226.0,254.0,now)
+            }
+            if stage==5 {
+                assert frozen && Desktop.visible(veil)
+                post_pointer(app,win,1,226.0,254.0,now)
+            }
+            if stage==6 {
+                assert !frozen && !Desktop.visible(veil)
+                volume=0
+                post_pointer(app,win,1,24.0,254.0,now)
+            }
+            if stage==7 {
+                assert armed && !noise
+                post_pointer(app,win,1,24.0,254.0,now)
+            }
+            if stage==8 {
+                assert !armed && !noise
+                post_pointer(app,win,1,226.0,28.0,now)
+            }
+            if stage==9 {
+                assert s.phase==1
+                post_pointer(app,win,3,125.0,144.0,now)
+            }
+            if stage==10 {
+                assert s.phase==2
+                post_pointer(app,win,1,24.0,28.0,now)
+            }
+            if stage==11 {
+                assert s.phase==0
+                command=8
+            }
+            if stage==13 {
+                if brown is .Some(check_audio) {
+                    assert Desktop.playing(check_audio) && Desktop.elapsed(check_audio)>0.0
+                } else { assert false }
+                command=7
+            }
+            if stage==14 {
+                assert !noise
+                std.sys.Stdio.eprintln("PASS hover, start, pause, reset, frost, sound, settings, right-click, brown playback")
+                running=false
+            }
+            stage+=1
+        }
         if probe && !checked && now-began>0.18 {
-            post_pointer(app,win,3,125.0,132.0,now)
+            post_pointer(app,win,5,125.0,132.0,now)
             checked=true
             if player is .Some(test_player) {
                 Desktop.volume(test_player,0.0)
@@ -107,7 +213,7 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
         if probe && now-began>5.0 {
 
             let rect = Desktop.bounds(win)
-            assert visible && pinned && Desktop.visible(win)
+            assert visible && checked && Desktop.visible(win)
             let dx = rect.x-origin.x
             let dy = rect.y-origin.y
             std.sys.Stdio.eprintln("frames $frames, peak tilt $peak, settled ${!m.active}, drag ($dx,$dy)")
@@ -118,35 +224,53 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
         let due = if m.dragging || m.active || probe {
             Desktop.after(Desktop.dates(),std.num.max(0.0,period-(now-last)))
         } else {
-            if s.phase==1 || controls { Desktop.after(Desktop.dates(),0.08) } else { Desktop.future(Desktop.dates()) }
+            if sync_source || buttons_test || s.phase==1 || controls || visible { Desktop.after(Desktop.dates(),0.08) } else { Desktop.future(Desktop.dates()) }
         }
         if Desktop.next(app,std.u64.MAX,due,mode,true) is .Some(e) {
             let kind = Desktop.kind(e)
             if kind==3 {
-                pinned = !pinned
-                controls = pinned
+                command=18
+                controls = true
             } else if kind==15 && Launch.tag(e)==1701 {
                 command = Launch.action(e)
             } else if kind==10 {
                 if Desktop.key(e)==49 { command=9 }
-                if Desktop.key(e)==53 { pinned=false; controls=false }
-            } else if kind==22 && s.phase==0 {
+                if Desktop.key(e)==36 { command=10 }
+                if (Desktop.key(e)==123 || Desktop.key(e)==124) && s.phase==0 {
+                    let jump:i64=if (Desktop.modifiers(e) & 131072)!=0 {1} else {60}
+                    let target=s.duration+if Desktop.key(e)==123 {-jump} else {jump}
+                    let _=cycle(mut s,1,target,0)
+                    s.angle=s.duration.to_f64()/60.0
+                    m.active=true
+                }
+                if Desktop.key(e)==53 { command=19; controls=false }
+                if Desktop.key(e)==15 { command=4 }
+                if Desktop.key(e)==12 && (Desktop.modifiers(e) & 1048576)!=0 { command=17 }
+            } else if kind==22 && s.phase==0 && Desktop.inertia(e)==0 {
                 if now-dial.last_turn>0.32 { dial=Dial { initial:s.duration } }
                 let delta=wheel_delta(mut dial,Desktop.scroll(e),Desktop.precise(e))
                 if delta!=0.0 {
                     let target=adjust(mut s,mut dial,delta,true,now)
+                    click_stop(s,dial)
                     let _ = cycle(mut s,1,target,(Desktop.nanos(6)/1000000).to_i64())
                     m.active=true
                 }
             } else if kind==1 {
+                Desktop.front(win,.None)
                 let hit=Desktop.position(e)
-                if controls && hit.y>226.0 && hit.x>202.0 {
-                    running=false
-                } else if controls && hit.y>226.0 && hit.x<48.0 {
-                    command=if noise {7} else {6}
+                if hit.y>228.0 && hit.x>202.0 {
+                    command=12
+                } else if hit.y>228.0 && hit.x<48.0 {
+                    command=if armed || noise {7} else {6}
                 } else if hit.y<45.0 && hit.x<48.0 {
                     command=4
-                } else if hit.y<45.0 || (hit.y>201.0 && std.f64.abs(hit.x-125.0)<62.0) {
+                } else if hit.y<50.0 {
+                    command=if hit.x>200.0 {18} else {10}
+                } else if hit.y>=51.0 && hit.y<=87.0 && s.phase==0 {
+                    turning=true
+                    start_x=hit.x
+                    dial=Dial { initial:s.duration, fine:(Desktop.modifiers(e) & 131072)!=0 }
+                } else if (hit.y>190.0 && std.f64.abs(hit.x-125.0)<62.0) {
                     command=9
                 } else {
 
@@ -158,12 +282,24 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
                 if !m.active { last = now }
                 Desktop.begin_drag(win,e)
                 }
+            } else if kind==6 && turning {
+                let point=Desktop.position(e)
+                let target=adjust(mut s,mut dial,point.x-start_x,false,now)
+                    click_stop(s,dial)
+                start_x=point.x
+                let _=cycle(mut s,1,target,(Desktop.nanos(6)/1000000).to_i64())
+                m.active=true
+            } else if kind==2 && turning {
+                turning=false
             } else if kind==2 || kind==6 {
                 // Do not replay queued positions. A release can be swallowed by macOS.
                 let _ = kind
-            } else if kind==5 && !m.dragging {
+            } else if kind==9 {
+                controls=false
+                m.last=0.0
+            } else if (kind==5 || kind==8) && !m.dragging {
                 let p = Desktop.position(e)
-                controls=true
+                controls=probe || buttons_test || ((p.y<61.0 || p.y>213.0) && (p.x<62.0 || p.x>188.0))
                 if !Desktop.reduced(workspace) && stir(mut s,mut m,p.x,274.0-p.y,Desktop.stamp(e)) {
                     if !m.active { last = now }
                     m.active = true
@@ -174,34 +310,143 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
             }
         }
         if controls!=visible {
-            Desktop.hidden(reset,!controls)
-            Desktop.hidden(toggle,!controls)
-            Desktop.hidden(sound,!controls)
-            Desktop.hidden(close,!controls)
+            Desktop.hidden(Desktop.parent(reset),!controls)
+            Desktop.hidden(Desktop.parent(more),!controls)
+            Desktop.hidden(Desktop.parent(sound),!controls)
+            Desktop.hidden(Desktop.parent(frost),!controls)
             visible=controls
         }
-        if command==5 { Desktop.show(win) }
-        if command>=6 && command<=8 {
-            if player is .Some(audio) {
-                Desktop.stop(audio)
-                noise=command!=7
-                if noise {
-                    Desktop.loops(audio,if command==8 {0} else {-1})
-                    Desktop.volume(audio,0.48)
-                    noise=Desktop.play(audio)
-                }
-                Desktop.write(sound,text_object(if noise {c"◼"} else {c"♫"}))
+        if command==18 && !probe { settings(root,listener,s,top,armed || noise,frozen,buttons_test) }
+        if command==31 || command==32 {
+            let update=command==32 || custom_station()
+            if update {
+                if command==32 { Desktop.forget(Desktop.defaults(Desktop.preferences()),text_object(c"station")) }
+                if radio is .Some(current) { Desktop.stream_stop(current); Desktop.release(current); radio = .None }
+                command=21
             }
+        }
+        if command==33 {
+            muted = !muted
+            remember(c"muted",if muted {1} else {0})
+            if player is .Some(audio) { Desktop.volume(audio,if muted {0.0} else {volume.to_f64().to_f32()/100.0}) }
+            if radio is .Some(stream) { Desktop.volume(stream,if muted {0.0} else {volume.to_f64().to_f32()/100.0}) }
+        }
+        if command==34 || command==35 {
+            cue_level=std.num.clamp(cue_level+if command==34 {10} else {-10},0,100)
+            remember(c"chimes",cue_level+1)
+        }
+        let chime=if muted {0.0} else {cue_level.to_f64().to_f32()/100.0}
+        if command!=0 { refresh_menu=true }
+        if command==27 { guide() }
+        if command==26 {
+            let frequency=edit_seconds(26)/60
+            if frequency>0 && frequency<=12 { s.every=frequency; remember(c"every",frequency) }
+        }
+        if command==28 { cue(beginning,chime) }
+        if command==29 { cue(pause_cue,chime) }
+        if command==30 { cue(finish,chime) }
+        if command==17 { running=false }
+        if command==11 { top = !top; remember(c"unpinned",if top {0} else {1}) }
+        if command==12 || (command==19 && frozen) {
+            frozen = !frozen
+            if frozen {
+                let selected=focus_window()
+                if selected>0 { Desktop.behind(veil,-1,selected) } else { Desktop.show(veil) }
+            } else { Desktop.hide(veil,.None) }
+            badge(frost,if frozen {c"snowflake.circle.fill"} else {c"snowflake.circle"})
+        }
+        if command==11 || command==12 || command==19 { Desktop.level(win,if frozen || top {3} else {0}) }
+        if command==16 { s.automatic=1-s.automatic }
+        if command==16 { remember(c"auto",s.automatic) }
+        if command==10 || (command>=13 && command<=15) {
+            let value=edit_seconds(command)
+            if value>0 {
+                if command==13 { remember(c"focus",value) }
+                if command==14 { remember(c"short",value) }
+                if command==15 { remember(c"long",value) }
+                if command==13 { s.focus=value }
+                if command==14 { s.short_break=value }
+                if command==15 { s.long_break=value }
+                if command==10 || (command==13 && s.phase==0) {
+                    dial=Dial { initial:value }
+                    let _=cycle(mut s,3,0,0)
+                    let _=cycle(mut s,1,value,0)
+                    previous= -1
+                }
+            }
+        }
+        if command==5 { Desktop.front(win,.None); Desktop.activate(app,true) }
+        // Sound changes are processed before each timer transition.
+        if command==23 || command==24 {
+            muted=false
+            remember(c"muted",0)
+            volume=std.num.clamp(volume+if command==23 {10} else {-10},0,100)
+            remember(c"volume",volume+1)
+            if player is .Some(audio) { Desktop.volume(audio,volume.to_f64().to_f32()/100.0) }
+            if radio is .Some(stream) { Desktop.volume(stream,volume.to_f64().to_f32()/100.0) }
+        }
+        if command==25 { cues = !cues; remember(c"silent",if cues {0} else {1}) }
+        if command==20 || command==21 || command==22 || command==8 {
+            source=if command==20 {2} else if command==21 {3} else {1}
+            if command!=8 { remember(c"source",source); command=6 }
+        }
+        let sound_command=command
+        if command==7 || command==8 { sync_source=false }
+        if command==6 || command==7 {
+            armed=command==6
+            if !buttons_test { remember(c"enabled",if armed {1} else {0}) }
+        }
+        if command==6 || (sync_source && command!=7 && command!=8) {
+            sound_command=if armed && s.phase==1 && s.rest==0 {6} else {7}
+            sync_source=false
+        }
+        if sound_command>=6 && sound_command<=8 {
+            if player is .Some(audio) { Desktop.stop(audio) }
+            if radio is .Some(stream) { Desktop.stream_stop(stream) }
+            noise=false
+            let gain=if muted {0.0} else {volume.to_f64().to_f32()/100.0}
+            if sound_command!=7 {
+                if source==3 && sound_command!=8 {
+                    if radio is .None {
+                        let station=Desktop.saved_text(Desktop.defaults(Desktop.preferences()),text_object(c"station"))
+                        let address=if station is .Some(value) {value} else {text_object(c"https://lofi-beats.stream.laut.fm/lofi-beats")}
+                        let url=Desktop.address(Desktop.addresses(),address)
+                        radio = .Some(Desktop.station(Desktop.alloc(Desktop.streams()),url))
+                    }
+                    if radio is .Some(stream) {
+                        Desktop.volume(stream,gain)
+                        Desktop.stream_start(stream)
+                        noise=true
+                    }
+                } else {
+                    player=if source==2 && sound_command!=8 { white } else { brown }
+                    if player is .Some(audio) {
+                        Desktop.loops(audio,if sound_command==8 {0} else {-1})
+                        Desktop.volume(audio,gain)
+                        noise=Desktop.play(audio)
+                    }
+                }
+            }
+            badge(sound,if armed {c"radio.fill"} else {c"radio"})
         }
         let stamp = Desktop.seconds(process)
         if !probe {
             let instant=(Desktop.nanos(6)/1000000).to_i64()
-            let action=if command==4 {3} else if command==9 || (command==1 && s.phase==0) || (command==2 && s.phase==1) || (command==3 && s.phase==2) {2} else {0}
+            let action=if command==4 {3} else if command==9 || (command==1 && (s.phase==0 || s.phase==3)) || (command==2 && s.phase==1) || (command==3 && s.phase==2) {2} else {0}
+            let before=s.phase
+            let rest_before=s.rest
             let shown=cycle(mut s,action,0,instant)
+            if action==3 { dial=Dial { initial:s.duration }; m.active=true }
+            if before!=s.phase || rest_before!=s.rest { sync_source=true; refresh_menu=true }
+            if cues && !muted && (before!=s.phase || rest_before!=s.rest) {
+                if rest_before!=s.rest { cue(finish,chime) } else if s.phase==1 { cue(beginning,chime) } else if s.phase==2 { cue(pause_cue,chime) }
+            }
             s.rising=s.phase!=0 && !Desktop.reduced(workspace)
             if shown!=previous || action!=0 {
                 digits(clock,shown)
-                Desktop.write(toggle,text_object(if s.phase==1 {c"Ⅱ"} else {c"▶"}))
+                Desktop.hidden(break_label,s.rest==0)
+                Desktop.write(break_label,text_object(if s.rest==2 {c"LONG BREAK"} else {c"SHORT BREAK"}))
+                Launch.tip(Launch.bar_button(status),text_object(if s.rest==2 {c"Long break"} else if s.rest==1 {c"Short break"} else {c"Focus"}))
                 previous=shown
                 m.active=true
             }
@@ -226,9 +471,9 @@ fn liquid_loop(app: Handle, win: Handle, view: Handle, mask: Handle, mut s: Sess
         }
         Desktop.refresh(app)
         Desktop.drain(pool)
-        if !pinned && controls {
+        if !probe && !buttons_test && controls {
             let point=Desktop.local_mouse(win)
-            controls=point.x>=0.0 && point.x<=250.0 && point.y>=0.0 && point.y<=274.0
+            controls=(point.y<61.0 || point.y>213.0) && (point.x<62.0 || point.x>188.0) && point.x>=0.0 && point.x<=250.0 && point.y>=0.0 && point.y<=274.0
         }
     }
 }

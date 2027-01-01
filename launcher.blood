@@ -3,6 +3,34 @@ namespace pulp
 // AppKit's Get URL Apple event. Receive it in Blood and queue a numeric command
 // on this app's main event loop. The callback never holds a pointer to a Session.
 extern service Launch {
+    @objc_class("NSPanel") fn panels() -> Handle
+    @c_symbol("pulp_key") fn key_impl() -> std.ffi.CFn<fn(Handle,Handle) -> u8>
+    fn attach_key(cls:Handle,sel:Handle,imp:std.ffi.CFn<fn(Handle,Handle) -> u8>,types:std.ffi.CStr) -> u8 = "class_addMethod"
+    @objc("setToolTip:") fn tip(o:Handle,t:Handle)
+    @objc("setTitle:") fn button_title(o:Handle,t:Handle)
+    @objc("setTitle:") fn menu_title(o:Handle,t:Handle)
+    @objc("setStringValue:") fn input_text(o:Handle,t:Handle)
+    @objc_class("NSStatusBar") fn bars() -> Handle
+    @objc("systemStatusBar") fn system_bar(c:Handle) -> Handle
+    @objc("statusItemWithLength:") fn status(o:Handle,len:f64) -> Handle
+    @objc("button") fn bar_button(o:Handle) -> Handle
+    @objc("setMenu:") fn set_menu(o:Handle,m:Handle)
+    @objc("performActionForItemAtIndex:") fn perform(o:Handle,i:i64)
+    @objc("setItem:") fn menu_item(o:Handle,i:Handle)
+    @c_symbol("pulp_pick") fn picker() -> std.ffi.CFn<fn(Handle,Handle,Handle) -> ()>
+    fn bind_pick(cls:Handle,sel:Handle,imp:std.ffi.CFn<fn(Handle,Handle,Handle) -> ()>,types:std.ffi.CStr) -> u8 = "class_addMethod"
+    @objc_class("NSMenu") fn menus() -> Handle
+    @objc("addItemWithTitle:action:keyEquivalent:") fn item(o:Handle,t:Handle,a:Handle,key:Handle) -> Handle
+    @objc("setTag:") fn mark(o:Handle,n:i64)
+    @objc("tag") fn choice(o:Handle) -> i64
+    @objc("setTarget:") fn target(o:Handle,t:Handle)
+    @objc("popUpMenuPositioningItem:atLocation:inView:") fn popup(o:Handle,i:Option<Handle>,move p:XY,v:Handle) -> bool
+    @objc_class("NSAlert") fn alerts() -> Handle
+    @objc("setMessageText:") fn title(o:Handle,v:Handle)
+    @objc("addButtonWithTitle:") fn button(o:Handle,v:Handle) -> Handle
+    @objc("setAccessoryView:") fn accessory(o:Handle,v:Handle)
+    @objc("runModal") fn modal(o:Handle) -> i64
+    @objc("stringValue") fn string_value(o:Handle) -> Handle
     @objc_class("NSObject") fn base() -> Handle
     fn subclass(parent: Handle, name: std.ffi.CStr, extra: u64) -> Handle = "objc_allocateClassPair"
     fn install(cls: Handle) = "objc_registerClassPair"
@@ -28,6 +56,7 @@ fn launcher_start() -> Handle needs { Desktop, Launch } {
     let cls=Launch.subclass(Launch.base(),c"PulpBloodCommands",0)
     let method=Launch.sel(c"handlePulp:reply:")
     assert Launch.add(cls,method,Launch.handler(),c"v@:@@")==1
+    assert Launch.bind_pick(cls,Launch.sel(c"pulpPick:"),Launch.picker(),c"v@:@")==1
     Launch.install(cls)
     let listener=Desktop.make(cls)
     Launch.bind(Launch.manager(Launch.managers()),listener,method,0x4755524c,0x4755524c)
@@ -74,4 +103,129 @@ test "only explicit timer URLs are accepted" {
     assert command_code("pulp-blood://pause")==2
     assert command_code("pulp-blood://start?command=other")==0
     assert command_code("https://example.com")==0
+}
+
+@c_fn("pulp_pick")
+pub fn pick(_obj:Handle,_sel:Handle,item:Handle) {
+    provide { Desktop, Launch } {
+        let code=Launch.choice(item)
+        let message=Launch.command(Desktop.events(),15,xy(0.0,0.0),0,0.0,0,0,1701,code,0)
+        Desktop.post(Desktop.shared(Desktop.application()),message,false)
+    }
+}
+
+fn option(menu:Handle,target:Handle,title:std.ffi.CStr,code:i64) needs { Desktop, Launch } {
+    let item=Launch.item(menu,text_object(title),Launch.sel(c"pulpPick:"),text_object(c""))
+    Launch.mark(item,code)
+    Launch.target(item,target)
+}
+
+fn make_menu(target:Handle,s:Session,top:bool,noise:bool,frost:bool) -> Handle needs { Desktop, Launch } {
+    let menu=Desktop.make(Launch.menus())
+    option(menu,target,if s.phase==1 {c"Pause"} else if s.phase==2 {c"Resume"} else {c"Start"},9)
+    option(menu,target,c"Reset",4)
+    option(menu,target,c"Set time…",10)
+    option(menu,target,if top {c"Unpin"} else {c"Keep on top"},11)
+    option(menu,target,if frost {c"Clear frost"} else {c"Frost desktop"},12)
+    option(menu,target,if noise {c"Turn sound off"} else {c"Turn sound on"},if noise {7} else {6})
+    option(menu,target,c"Focus duration…",13)
+    option(menu,target,c"Short break…",14)
+    option(menu,target,c"Long break…",15)
+    option(menu,target,c"Break frequency…",26)
+    option(menu,target,c"Show guide…",27)
+    option(menu,target,if s.automatic==0 {c"Auto-start focus"} else {c"Wait for stem tap"},16)
+    option(menu,target,c"Chimes louder",34)
+    option(menu,target,c"Chimes quieter",35)
+    option(menu,target,c"Test start",28)
+    option(menu,target,c"Test pause",29)
+    option(menu,target,c"Test finish",30)
+    option(menu,target,c"White noise",20)
+    option(menu,target,c"Lo-fi radio",21)
+    option(menu,target,c"Brown noise",22)
+    option(menu,target,c"Custom station…",31)
+    option(menu,target,c"Use default station",32)
+    option(menu,target,c"Mute or restore",33)
+    option(menu,target,c"Volume +",23)
+    option(menu,target,c"Volume −",24)
+    option(menu,target,c"Toggle timer sounds",25)
+    option(menu,target,c"Quit Pulp Blood",17)
+    option(menu,target,c"Show timer",5)
+    menu
+}
+
+fn settings(root:Handle,target:Handle,s:Session,top:bool,noise:bool,frost:bool,testing:bool) needs { Desktop, Launch } {
+    let menu=make_menu(target,s,top,noise,frost)
+    if testing { Launch.perform(menu,0) } else {
+    let _=Launch.popup(menu,.None,xy(210.0,42.0),root)
+    }
+    Desktop.release(menu)
+}
+
+fn edit_seconds(code:i64) -> i64 needs { Desktop, Launch } {
+    let dialog=Desktop.make(Launch.alerts())
+    let prompt=if code==26 {c"Sessions before a long break (1–12)"} else if code==13 {c"Focus duration"} else if code==14 {c"Short break"} else if code==15 {c"Long break"} else {c"Set time"}
+    Launch.title(dialog,text_object(prompt))
+    Desktop.activate(Desktop.shared(Desktop.application()),true)
+    let field=Desktop.init_view(Desktop.alloc(Desktop.fields()),BoxRect {x:0.0,y:0.0,w:225.0,h:28.0})
+    if code==26 { Desktop.hint(field,text_object(c"1–12")) }
+    if code!=26 { Desktop.hint(field,text_object(c"Minutes or MM:SS")) }
+    Launch.accessory(dialog,field)
+    Desktop.responder(Desktop.dialog_window(dialog),field)
+    let _=Launch.button(dialog,text_object(c"Set"))
+    let _=Launch.button(dialog,text_object(c"Cancel"))
+    let result:i64=0
+    if Launch.modal(dialog)==1000 {
+        let input=Launch.utf8(Launch.string_value(field)).to_str() catch { std.Malformed { .. } => return 0 }
+        result=parse_time(input)
+    }
+    Desktop.release(field)
+    Desktop.release(dialog)
+    result
+}
+
+fn guide() needs { Desktop, Launch } {
+    let dialog=Desktop.make(Launch.alerts())
+    Launch.title(dialog,text_object(c"Using Pulp"))
+    let field=Desktop.label(Desktop.fields(),text_object(c"Tap the stem to start or pause.\nScroll or drag the ring to set minutes.\nHold Shift while dragging for seconds.\nClick the time to type a duration.\nDrag the glass to move it.\nHover near a corner for controls.\nRight-click for settings. Esc clears frost."))
+    Launch.accessory(dialog,field)
+    let _=Launch.button(dialog,text_object(c"Done"))
+    let _=Launch.modal(dialog)
+    Desktop.release(dialog)
+}
+
+// Borderless panels need an explicit opt-in to receive key events.
+@c_fn("pulp_key")
+pub fn allow_key(_object:Handle,_selector:Handle) -> u8 { 1 }
+
+fn panel_class() -> Handle needs { Launch } {
+    let cls=Launch.subclass(Launch.panels(),c"PulpBloodPanel",0)
+    assert Launch.attach_key(cls,Launch.sel(c"canBecomeKeyWindow"),Launch.key_impl(),c"B@:")==1
+    Launch.install(cls)
+    cls
+}
+
+fn custom_station() -> bool needs { Desktop, Launch } {
+    let dialog=Desktop.make(Launch.alerts())
+    Launch.title(dialog,text_object(c"Radio stream URL"))
+    let field=Desktop.init_view(Desktop.alloc(Desktop.fields()),BoxRect {x:0.0,y:0.0,w:304.0,h:28.0})
+    Desktop.hint(field,text_object(c"https://…"))
+    Launch.accessory(dialog,field)
+    Desktop.responder(Desktop.dialog_window(dialog),field)
+    let _=Launch.button(dialog,text_object(c"Use station"))
+    let _=Launch.button(dialog,text_object(c"Cancel"))
+    let accepted=false
+    if Launch.modal(dialog)==1000 {
+        let text=Launch.string_value(field)
+        if Desktop.prefix(text,text_object(c"https://")) {
+            if Desktop.safe_address(Desktop.addresses(),text) is .Some(url) {
+                if Desktop.hostname(url) is .Some(_host) {
+                    Desktop.save_text(Desktop.defaults(Desktop.preferences()),text,text_object(c"station"))
+                    accepted=true
+                }
+            }
+        }
+    }
+    Desktop.release(field)
+    Desktop.release(dialog)
+    accepted
 }

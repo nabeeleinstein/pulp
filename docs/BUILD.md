@@ -1,4 +1,4 @@
-# Run the glass preview
+# Run Pulp Blood
 
 Use Blood 0.0.28 on an Apple Silicon Mac with macOS 15 or later and the Apple command line tools. Run from the root of the blood-native checkout.
 
@@ -9,13 +9,13 @@ blood test
 app="build/Pulp Blood.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp Native/Info.plist "$app/Contents/"
-cp Assets/Brown.m4a Assets/Glass.lzfse Art/Pulp.icns "$app/Contents/Resources/"
+cp Assets/*.m4a Assets/Glass.lzfse Art/Pulp.icns "$app/Contents/Resources/"
 blood build --release -o "$app/Contents/MacOS/PulpBlood"
 codesign --force --sign - "$app"
 open -n "$app"
 ```
 
-Tap the stem to start or pause. Hover for controls, right-click to pin them and use × to quit. The music button loops the bundled brown noise. This preview has its own bundle ID.
+Tap the stem to start or pause. Hover for controls, right-click for settings and choose Quit Pulp Blood to exit. The radio button enables the selected sound during focus. Choose a source in settings. This preview has its own bundle ID.
 
 ## How the window works
 
@@ -28,6 +28,7 @@ Tap the stem to start or pause. Hover for controls, right-click to pin them and 
 
 ```sh
 "$app/Contents/MacOS/PulpBlood" --probe
+"$app/Contents/MacOS/PulpBlood" --buttons
 ```
 
 The probe launches a real window, checks its transparency flag and posts a pointer sweep to its own queue and moves the window to test the drag response. It checks the window displacement and the return to equilibrium, then exits. With Reduce Motion enabled it checks the displacement and allows a still liquid surface. The window can move 41 points right and 7 points up during this test.

@@ -4,6 +4,14 @@ Package {
     entry: "pulp.main"
     ffi: Ffi {
         symbols: [
+            "stringForKey:","removeObjectForKey:","hasPrefix:","host",
+            "NSPanel","pulp_key","setTitle:",
+            "NSStatusBar","systemStatusBar","statusItemWithLength:","button","setMenu:","performActionForItemAtIndex:","setItem:","NSTrackingArea","initWithRect:options:owner:userInfo:","addTrackingArea:",
+            "CGWindowListCopyWindowInfo","getpid","count","objectAtIndex:","objectForKey:","integerValue","orderWindow:relativeTo:","NSHapticFeedbackManager","defaultPerformer","performFeedbackPattern:performanceTime:","modifierFlags","momentumPhase","setCollectionBehavior:","setPlaceholderString:","setReleasedWhenClosed:","setHidesOnDeactivate:",
+            "NSMutableParagraphStyle","NSUserDefaults","standardUserDefaults","integerForKey:","setInteger:forKey:","AVPlayer","URLWithString:","initWithURL:","setInitialFirstResponder:","window",
+            "CGColor","NSImageSymbolConfiguration","NSArray","arrayWithObject:","configurationWithPaletteColors:","imageWithSymbolConfiguration:","NSMutableDictionary","setObject:forKey:","NSNumber","numberWithDouble:","NSAttributedString","initWithString:attributes:","setAttributedStringValue:",
+            "pulp_pick","NSMenu","addItemWithTitle:action:keyEquivalent:","setTag:","tag","setTarget:","popUpMenuPositioningItem:atLocation:inView:","NSAlert","setMessageText:","addButtonWithTitle:","setAccessoryView:","runModal",
+            "systemFontOfSize:weight:","fontDescriptor","fontDescriptorWithDesign:","fontWithDescriptor:size:","colorWithSRGBRed:green:blue:alpha:","imageWithSystemSymbolName:accessibilityDescription:","setContentTintColor:","setWantsLayer:","layer","setCornerRadius:","setMasksToBounds:","setDrawsBackground:","NSScreen","mainScreen","visibleFrame","NSVisualEffectView","setState:","setBlendingMode:","setIgnoresMouseEvents:","setAlphaValue:","setMaterial:","makeKeyAndOrderFront:",
             "hasPreciseScrollingDeltas",
             "superview","mouseLocationOutsideOfEventStream",
             "NSView","setHidden:","scrollingDeltaY",
@@ -24,6 +32,6 @@ Package {
             "NSImageView", "initWithFrame:", "setImage:", "setImageScaling:", "setContentView:",
             "NSBezierPath", "bezierPath", "moveToPoint:", "lineToPoint:", "curveToPoint:controlPoint1:controlPoint2:", "closePath", "addClip",
         ]
-        macos: Link { frameworks: ["AppKit", "Foundation", "AVFoundation"], libs: ["compression"] }
+        macos: Link { frameworks: ["AppKit", "Foundation", "AVFoundation","CoreGraphics"], libs: ["compression"] }
     }
 }

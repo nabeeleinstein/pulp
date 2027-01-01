@@ -16,12 +16,139 @@ fn caption(root:Handle,value:std.ffi.CStr,x:f64,y:f64,w:f64,size:f64) -> Handle 
 }
 
 fn digits(field:Handle,t:i64) needs { Desktop } {
-    let minutes=t/60
+    let minutes=(t/60)%60
+    let hours=t/3600
     let seconds=t%60
     let a=if minutes<10 {"0"} else {""}
     let b=if seconds<10 {"0"} else {""}
     provide { std.mem.Arena } {
-        let value=std.ffi.CStr.from_str("${a}${minutes}:${b}${seconds}") catch { std.Malformed { .. } => return }
-        Desktop.write(field,text_object(value))
+        let display=if hours>0 {"${hours}:${a}${minutes}:${b}${seconds}"} else {"${a}${minutes}:${b}${seconds}"}
+        let value=std.ffi.CStr.from_str(display) catch { std.Malformed { .. } => return }
+        let attributes=Desktop.make(Desktop.dictionaries())
+        let paragraph=Desktop.make(Desktop.paragraphs())
+        Desktop.align(paragraph,1)
+        Desktop.put(attributes,paragraph,text_object(c"NSParagraphStyle"))
+        Desktop.release(paragraph)
+        Desktop.put(attributes,rounded(if t>=3600 {28.0} else {34.0}),text_object(c"NSFont"))
+        Desktop.put(attributes,cream(),text_object(c"NSColor"))
+        Desktop.put(attributes,Desktop.rgba(Desktop.color(),0.0,0.0,0.0,0.35),text_object(c"NSStrokeColor"))
+        Desktop.put(attributes,Desktop.real(Desktop.numbers(),-2.0),text_object(c"NSStrokeWidth"))
+        let shadow=Desktop.make(Desktop.shades())
+        Desktop.shade(shadow,Desktop.rgba(Desktop.color(),0.0,0.0,0.0,0.88))
+        Desktop.blur(shadow,4.0)
+        Desktop.offset(shadow,xy(0.0,-1.0))
+        Desktop.put(attributes,shadow,text_object(c"NSShadow"))
+        let styled=Desktop.rich(Desktop.alloc(Desktop.attributed()),text_object(value),attributes)
+        Desktop.rich_value(field,styled)
+        Desktop.align(field,1)
+        Desktop.release(styled)
+        Desktop.release(shadow)
+        Desktop.release(attributes)
+    }
+}
+
+fn cream() -> Handle needs { Desktop } {
+    Desktop.rgba(Desktop.color(),1.0,0.92,0.82,1.0)
+}
+
+fn rounded(size:f64) -> Handle needs { Desktop } {
+    let base=Desktop.system_font(Desktop.fonts(),size,0.4)
+    if Desktop.design(Desktop.descriptor(base),text_object(c"NSFontDescriptorSystemDesignRounded")) is .Some(d) {
+        return Desktop.designed(Desktop.fonts(),d,size)
+    }
+    base
+}
+
+fn badge(view:Handle,name:std.ffi.CStr) needs { Desktop } {
+    let palette=Desktop.palette(Desktop.configs(),Desktop.single(Desktop.arrays(),cream()))
+    let glyph=Desktop.symbol(Desktop.image(),text_object(name),.None)
+    Desktop.show_image(view,Desktop.colored(glyph,palette))
+}
+
+fn icon(root:Handle,name:std.ffi.CStr,x:f64,y:f64) -> Handle needs { Desktop } {
+    let plate=Desktop.init_view(Desktop.alloc(Desktop.plain_view()),BoxRect {x:x-3.0,y:y-3.0,w:26.0,h:26.0})
+    Desktop.add(root,plate)
+    Desktop.release(plate)
+    Desktop.layered(plate,true)
+    Desktop.layer_fill(Desktop.layer(plate),Desktop.cg(Desktop.rgba(Desktop.color(),0.12,0.12,0.12,0.78)))
+    Desktop.round_layer(Desktop.layer(plate),13.0)
+    Desktop.clip_layer(Desktop.layer(plate),true)
+    let image=Desktop.init_view(Desktop.alloc(Desktop.image_view()),BoxRect {x:3.0,y:3.0,w:20.0,h:20.0})
+    Desktop.scale_icon(image,1)
+    Desktop.tint(image,cream())
+    badge(image,name)
+    Desktop.add(plate,image)
+    Desktop.release(image)
+    image
+}
+
+fn veil_window() -> Handle needs { Desktop } {
+    let area=Desktop.usable(Desktop.screen(Desktop.screens()))
+    let veil=Desktop.create(Desktop.alloc(Desktop.window()),area,0,2,false)
+    Desktop.background(veil,Desktop.clear(Desktop.color()))
+    Desktop.opaque(veil,false)
+    Desktop.ignores(veil,true)
+    Desktop.level(veil,0)
+    Desktop.auto_release(veil,false)
+    let blur=Desktop.init_view(Desktop.alloc(Desktop.effects()),BoxRect {x:0.0,y:0.0,w:area.w,h:area.h})
+    Desktop.blending(blur,0)
+    Desktop.state(blur,1)
+    Desktop.material(blur,18)
+    Desktop.content(veil,blur)
+    Desktop.release(blur)
+    Desktop.alpha(veil,0.73)
+    veil
+}
+
+fn clip(name:std.ffi.CStr) -> Option<Handle> needs { Desktop } {
+    let path=Desktop.asset(Desktop.bundle(Desktop.bundles()),text_object(name),text_object(c"m4a"))
+    Desktop.audio(Desktop.alloc(Desktop.players()),Desktop.url(Desktop.urls(),path),0)
+}
+
+fn cue(clip:Option<Handle>,volume:f32) needs { Desktop } {
+    if clip is .Some(audio) {
+        Desktop.stop(audio)
+        Desktop.seek(audio,0.0)
+        Desktop.volume(audio,volume)
+        let _=Desktop.play(audio)
+    }
+}
+
+fn preference(key:std.ffi.CStr,fallback:i64) -> i64 needs { Desktop } {
+    let value=Desktop.get_number(Desktop.defaults(Desktop.preferences()),text_object(key))
+    if value>0 { value } else { fallback }
+}
+
+fn remember(key:std.ffi.CStr,value:i64) needs { Desktop } {
+    Desktop.save_number(Desktop.defaults(Desktop.preferences()),value,text_object(key))
+}
+
+fn property_number(row:Handle,key:std.ffi.CStr) -> i64 needs { Desktop } {
+    if Desktop.get(row,text_object(key)) is .Some(value) { return Desktop.number_value(value) }
+    -1
+}
+
+fn focus_window() -> i64 needs { Desktop } {
+    if Desktop.window_list(17,0) is .Some(windows) {
+        let selected:i64=0
+        let pid=Desktop.own_pid().to_i64()
+        for index in 0..Desktop.count(windows) {
+            let row=Desktop.at(windows,index)
+            if property_number(row,c"kCGWindowLayer")!=0 || property_number(row,c"kCGWindowOwnerPID")==pid { continue }
+            if Desktop.get(row,text_object(c"kCGWindowBounds")) is .Some(bounds) {
+                if property_number(bounds,c"Width")<110 || property_number(bounds,c"Height")<80 { continue }
+                selected=property_number(row,c"kCGWindowNumber")
+                break
+            }
+        }
+        Desktop.release(windows)
+        return selected
+    }
+    0
+}
+
+fn click_stop(s:Session,d:Dial) needs { Desktop } {
+    if d.landmark || s.duration%300==0 {
+        Desktop.tap(Desktop.performer(Desktop.taps()),if d.landmark {0} else {1},1)
     }
 }

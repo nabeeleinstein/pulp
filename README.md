@@ -7,7 +7,7 @@ This branch is the first slice of [Pulp](https://github.com/nabeeleinstein/pulp/
   <img src="docs/native/rest.png" alt="The same tomato after the surface has settled" width="40%">
 </p>
 
-**Tap the stem** to start 25 minutes of focus. Scroll while idle to change the time. Hover to reveal reset, playback, brown noise and quit. Right-click keeps the controls visible until you right-click again.
+**Tap the stem** to start 25 minutes of focus. Scroll while idle to change the time. Hover near a corner for radio, frost, reset and settings. Right-click for settings, or click the clock to type a duration.
 
 **Launcher shortcuts** · Import [Pulp Quicklinks](docs/Pulp-Quicklinks.json) in Raycast. In Tinycast, create a Quicklink using a URL from the file, such as `pulp-blood://start`.
 
