@@ -19,7 +19,7 @@ Package {
             "NSMutableData","dataWithLength:","mutableBytes","getBytes:length:","GetApplicationEventTarget","RegisterEventHotKey","pulp_frost","InstallEventHandler","GetEventParameter",
             "itemWithTag:","view","indexOfItem:","submenu",
             "setFrameAutosaveName:","setImagePosition:","setDoubleValue:","sendAction:to:",
-            "setSubmenu:",
+            "setSubmenu:","update","isEnabled",
             "NSButton","buttonWithTitle:target:action:","setBordered:","performClick:","hitTest:","setMeteringEnabled:","updateMeters","peakPowerForChannel:","volume","NSSlider","sliderWithValue:minValue:maxValue:target:action:","setView:","intValue","setAccessibilityLabel:",
             "stringForKey:","removeObjectForKey:","hasPrefix:","host",
             "NSPanel","pulp_key","setTitle:",

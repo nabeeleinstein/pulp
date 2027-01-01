@@ -46,6 +46,8 @@ extern service Launch {
     @objc("view") fn widget(o:Handle) -> Handle
     @objc("indexOfItem:") fn row_index(o:Handle,item:Handle) -> i64
     @objc("submenu") fn child_menu(o:Handle) -> Handle
+    @objc("update") fn validate(menu:Handle)
+    @objc("isEnabled") fn usable_row(row:Handle) -> bool
     @objc("setSubmenu:") fn nested(row:Handle,menu:Handle)
     @objc_class("NSPanel") fn panels() -> Handle
     @c_symbol("pulp_key") fn key_impl() -> std.ffi.CFn<fn(Handle,Handle) -> u8>
@@ -69,6 +71,7 @@ extern service Launch {
     fn bind_pick(cls:Handle,sel:Handle,imp:std.ffi.CFn<fn(Handle,Handle,Handle) -> ()>,types:std.ffi.CStr) -> u8 = "class_addMethod"
     @objc_class("NSMenu") fn menus() -> Handle
     @objc("addItemWithTitle:action:keyEquivalent:") fn item(o:Handle,t:Handle,a:Handle,key:Handle) -> Handle
+    @objc("addItemWithTitle:action:keyEquivalent:") fn plain_item(o:Handle,t:Handle,a:u64,key:Handle) -> Handle
     @objc("setTag:") fn mark(o:Handle,n:i64)
     @objc("tag") fn choice(o:Handle) -> i64
     @objc("setTarget:") fn target(o:Handle,t:Handle)
@@ -262,6 +265,11 @@ fn option(menu:Handle,target:Handle,title:std.ffi.CStr,code:i64) needs { Desktop
     if code==38 { Launch.equivalent(item,text_object(c"w")) }
 }
 
+// A label for the rows below it. Without an action it stays grey.
+fn heading(menu:Handle,title:std.ffi.CStr) needs { Desktop, Launch } {
+    let _=Launch.plain_item(menu,text_object(title),0,text_object(c""))
+}
+
 fn checked(menu:Handle,target:Handle,title:std.ffi.CStr,code:i64,on:bool) needs { Desktop, Launch } {
     let row=Launch.item(menu,text_object(title),Launch.sel(c"pulpPick:"),text_object(c""))
     Launch.mark(row,code)
@@ -309,16 +317,16 @@ fn make_menu(target:Handle,s:Session,options:Options) -> Handle needs { Desktop,
     let sound=Desktop.make(Launch.menus())
     checked(sound,target,c"Mute",33,options.muted)
     checked(sound,target,c"Timer sounds",25,options.cues)
-    option(sound,target,c"Background volume",0)
+    heading(sound,c"Background volume")
     level_row(sound,target,c"Volume",40,options.volume)
     divider(sound)
     option(sound,target,c"Preview start",28)
     option(sound,target,c"Preview pause",29)
     option(sound,target,c"Preview finish",30)
-    option(sound,target,c"Chime volume",0)
+    heading(sound,c"Chime volume")
     level_row(sound,target,c"Cue level",41,options.cue_level)
     divider(sound)
-    option(sound,target,c"During focus",0)
+    heading(sound,c"During focus")
     let chosen=if options.active {options.source} else {0}
     let custom=Desktop.saved_text(Desktop.defaults(Desktop.preferences()),text_object(c"station")) is .Some(_)
     checked(sound,target,c"Off",7,chosen==0)
@@ -345,7 +353,8 @@ fn make_menu(target:Handle,s:Session,options:Options) -> Handle needs { Desktop,
 }
 
 fn submenu(menu:Handle,child:Handle,title:std.ffi.CStr,code:i64) needs { Desktop, Launch } {
-    let row=Launch.item(menu,text_object(title),Launch.sel(c"pulpPick:"),text_object(c""))
+    // With an action of its own, AppKit looks for a target and greys the row out.
+    let row=Launch.plain_item(menu,text_object(title),0,text_object(c""))
     Launch.mark(row,code)
     Launch.nested(row,child)
     Desktop.release(child)
@@ -403,6 +412,15 @@ fn custom_station() -> bool needs { Desktop, Launch } {
     Desktop.release(field)
     Desktop.release(dialog)
     accepted
+}
+
+// Ask AppKit which rows a person could choose, inside the sound menu too.
+fn check_rows(menu:Handle) needs { Desktop, Launch } {
+    Launch.validate(menu)
+    for code in [9i64,13,4,11,12,60,42,43,44,27,17] { assert Launch.usable_row(Launch.find_tag(menu,code)) }
+    let sound=Launch.child_menu(Launch.find_tag(menu,60))
+    Launch.validate(sound)
+    for code in [33i64,25,28,29,30,7,21,20,22,31] { assert Launch.usable_row(Launch.find_tag(sound,code)) }
 }
 
 // Drive the same NSSlider and menu item targets from the application test.

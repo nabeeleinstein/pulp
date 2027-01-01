@@ -258,6 +258,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
             if stage==25 {
                 assert cue_level==31
                 let menu=make_menu(listener,s,prefs)
+                check_rows(menu)
                 try_menu(menu,38)
                 Desktop.release(menu)
             }
