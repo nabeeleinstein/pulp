@@ -209,7 +209,8 @@ pub fn pick(_obj:Handle,_sel:Handle,item:Handle) {
         let code=Launch.choice(item)
         let payload=if code==40 || code==41 { Desktop.slider_value(item).to_i64() } else {0}
         let message=Launch.command(Desktop.events(),15,xy(0.0,0.0),0,0.0,0,0,1701,code,payload)
-        Desktop.post(Desktop.shared(Desktop.application()),message,true)
+        // Keep slider moves in order, so the last one wins.
+        Desktop.post(Desktop.shared(Desktop.application()),message,false)
     }
 }
 

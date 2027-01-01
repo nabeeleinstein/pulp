@@ -239,10 +239,9 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
             }
             if stage==14 { assert !noise; command=36 }
             if stage==16 {
-                if white is .Some(white_player) { measure(white_player,36) } else { assert false }
-                command=7
+                if white is .Some(white_player) { measure(white_player,36); Desktop.stop(white_player) } else { assert false }
             }
-            if stage==17 { audition(beginning) }
+            if stage==17 { assert !noise; audition(beginning) }
             if stage==18 { if beginning is .Some(a) { measure(a,28); Desktop.stop(a) } }
             if stage==19 { audition(pause_cue) }
             if stage==20 { if pause_cue is .Some(a) { measure(a,29); Desktop.stop(a) } }
@@ -251,7 +250,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
             if stage==23 || stage==24 {
                 let menu=make_menu(listener,s,prefs)
                 let sound_menu=Launch.child_menu(Launch.find_tag(menu,60))
-                if stage==23 { try_level(sound_menu,listener,40,27.0) }
+                if stage==23 { try_level(sound_menu,listener,40,60.0); try_level(sound_menu,listener,40,27.0) }
                 if stage==24 { assert volume==27; try_level(sound_menu,listener,41,31.0) }
                 Desktop.release(menu)
             }
@@ -653,7 +652,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
             Desktop.hidden(clock,false)
             editing=false
         }
-        if command==37 { command=if noise {7} else {6} }
+        if command==37 { command=if noise && steady {7} else {6} }
         if command==18 && !probe { settings(root,listener,s,prefs,buttons_test,menu_at); menu_at=xy(210.0,42.0) }
         if command==31 || command==32 {
             let update=command==32 || custom_station()
@@ -736,6 +735,12 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
             source=if command==20 {2} else if command==21 {3} else {1}
             if !buttons_test { remember(c"source",source) }
             command=6
+        }
+        if noise && !steady {
+            if player is .Some(audio) {
+                // A preview has ended. Rest, or go back to the focus sound.
+                if !Desktop.playing(audio) { noise=false; sync_source=true }
+            }
         }
         let sound_command=command
         if command==7 || command==8 || command==36 { sync_source=false }
@@ -830,8 +835,9 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
             inviting=floating && in_sight
             if action>=3 { dial=Dial { initial:s.duration }; m.active=true }
             if before!=s.phase || rest_before!=s.rest { sync_source=true; refresh_menu=true }
-            if cues && !muted && (before!=s.phase || rest_before!=s.rest) {
-                if rest_before!=s.rest { cue(finish,chime) } else if s.phase==1 { cue(beginning,chime) } else if s.phase==2 { cue(pause_cue,chime) }
+            if cues && !muted {
+                let sign=signal(before,s.phase,rest_before!=s.rest,action!=0)
+                if sign==3 { cue(finish,chime) } else if sign==1 { cue(beginning,chime) } else if sign==2 { cue(pause_cue,chime) }
             }
             s.rising=s.phase!=0 && !Desktop.reduced(workspace)
             if shown!=previous || action!=0 || rest_before!=s.rest || before!=s.phase {
@@ -890,6 +896,21 @@ test "a long session sleeps between ticks and a short one keeps moving" {
     assert next_change(Session { phase:1, left:1400500 },true)>0.49
     assert next_change(Session { phase:1, left:1400000 },true)>0.99
     assert next_change(Session { phase:1, duration:10, left:9500 },true)<0.04
+}
+
+// Which chime a change deserves: 0 none, 1 start, 2 pause, 3 finish.
+// Only time running out is a finish. Resetting or starting a break by hand is not.
+fn signal(before: i64, phase: i64, turned: bool, chosen: bool) -> i64 {
+    if turned && !chosen { return 3 }
+    if before==phase && !turned { return 0 }
+    if phase==1 { 1 } else if phase==2 { 2 } else { 0 }
+}
+
+test "only time running out sounds the finish chime" {
+    assert signal(1,1,true,false)==3 && signal(1,0,true,false)==3
+    assert signal(1,0,true,true)==0
+    assert signal(0,1,true,true)==1 && signal(0,1,false,true)==1
+    assert signal(1,2,false,true)==2 && signal(1,1,false,false)==0
 }
 
 // True while the liquid is still being poured into the glass.
