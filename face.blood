@@ -115,6 +115,42 @@ fn remember(key:std.ffi.CStr,value:i64) needs { Desktop } {
     Desktop.save_number(Desktop.defaults(Desktop.preferences()),value,text_object(key))
 }
 
+// Pulp 1 kept the same choices under other names and scales. Bring them over once.
+fn adopt_settings() needs { Desktop } {
+    if preference(c"format",0)>=2 { return }
+    carry(c"focusSeconds",c"focus")
+    carry(c"shortSeconds",c"short")
+    carry(c"longSeconds",c"long")
+    carry(c"frequency",c"every")
+    carry(c"autoFocus",c"auto")
+    carry(c"pin",c"pinned")
+    carry(c"mute",c"muted")
+    carry(c"radio",c"enabled")
+    carry_level(c"volume",c"volume")
+    carry_level(c"cueVolume",c"chimes")
+    let store=Desktop.defaults(Desktop.preferences())
+    let source=preference(c"source",0)
+    if source>=1 && source<=3 { remember(c"source",4-source) }
+    if Desktop.saved_text(store,text_object(c"stream")) is .Some(url) {
+        if Desktop.length(url)>0 { Desktop.save_text(store,url,text_object(c"station")) }
+    }
+    remember(c"format",2)
+}
+
+fn carry(from:std.ffi.CStr,to:std.ffi.CStr) needs { Desktop } {
+    let store=Desktop.defaults(Desktop.preferences())
+    if Desktop.get(store,text_object(from)) is .Some(_) { remember(to,Desktop.get_number(store,text_object(from))) }
+}
+
+// Levels were 0 to 1. Now they are whole percentages, stored one higher so zero is kept.
+fn carry_level(from:std.ffi.CStr,to:std.ffi.CStr) needs { Desktop } {
+    let store=Desktop.defaults(Desktop.preferences())
+    if Desktop.get(store,text_object(from)) is .Some(_) {
+        let level=std.num.clamp(Desktop.get_real(store,text_object(from)),0.0,1.0)
+        remember(to,std.f64.round(level*100.0).to_i64()+1)
+    }
+}
+
 fn property_number(row:Handle,key:std.ffi.CStr) -> i64 needs { Desktop } {
     if Desktop.get(row,text_object(key)) is .Some(value) { return Desktop.number_value(value) }
     -1
@@ -274,6 +310,12 @@ fn read_duration(field:Handle) -> i64 needs { Desktop, Launch } {
     let text=Launch.utf8(Launch.string_value(field)).to_str() catch { std.Malformed { .. } => return 0 }
     parse_time(text)
 }
+// Typing only zeros clears the timer.
+fn cleared(field:Handle) -> bool needs { Desktop, Launch } {
+    let text=Launch.utf8(Launch.string_value(field)).to_str() catch { std.Malformed { .. } => return false }
+    text.len()>0 && text.replace("0","").replace(":","").len()==0
+}
+
 fn clock_ink(attributes:Handle) needs { Desktop } {
     Desktop.put(attributes,cream(),text_object(c"NSColor"))
     Desktop.put(attributes,Desktop.rgba(Desktop.color(),0.0,0.0,0.0,0.35),text_object(c"NSStrokeColor"))

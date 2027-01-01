@@ -1,18 +1,18 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>local.pulp.bloodnative</string>
-<key>CFBundleName</key><string>Pulp Blood</string>
-<key>CFBundleExecutable</key><string>PulpBlood</string>
+<key>CFBundleIdentifier</key><string>local.pulp.focus</string>
+<key>CFBundleName</key><string>Pulp</string>
+<key>CFBundleExecutable</key><string>Pulp</string>
 <key>CFBundleIconFile</key><string>Pulp.icns</string>
 <key>CFBundleURLTypes</key><array><dict>
-<key>CFBundleURLName</key><string>local.pulp.bloodnative.commands</string>
-<key>CFBundleURLSchemes</key><array><string>pulp-blood</string></array>
+<key>CFBundleURLName</key><string>local.pulp.focus.commands</string>
+<key>CFBundleURLSchemes</key><array><string>pulp</string><string>pulp-blood</string></array>
 <key>CFBundleTypeRole</key><string>Viewer</string>
 </dict></array>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
+<key>CFBundleVersion</key><string>9</string>
+<key>CFBundleShortVersionString</key><string>2.0.0</string>
 <key>LSUIElement</key><true/>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>

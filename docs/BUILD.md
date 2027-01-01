@@ -1,21 +1,13 @@
-# Run Pulp Blood
+# Building Pulp
 
-Use Blood 0.0.28 on an Apple Silicon Mac with macOS 15 or later and the Apple command line tools. Run from the root of the blood-native checkout.
+Use an Apple Silicon Mac with macOS 15 or newer, Apple Command Line Tools and [Blood](https://github.com/anomalyco/blood) 0.0.28. From the repository root run
 
 ```sh
-blood check
-blood lint
-blood test
-app="build/Pulp Blood.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp Native/Info.plist "$app/Contents/"
-cp Assets/*.m4a Assets/Glass.lzfse Art/Pulp.icns "$app/Contents/Resources/"
-blood build --release -o "$app/Contents/MacOS/PulpBlood"
-codesign --force --sign - "$app"
-open -n "$app"
+./build.sh
+open Pulp.app
 ```
 
-Tap the stem to start or pause. Hover for controls, right-click for settings and choose Quit Pulp Blood to exit. The radio button enables the selected sound during focus. Choose a source in settings. This preview has its own bundle ID.
+The script runs the checks, lint and tests, then builds Pulp.app and signs it for local use.
 
 ## How the window works
 
@@ -27,8 +19,16 @@ Tap the stem to start or pause. Hover for controls, right-click for settings and
 ## Check the window
 
 ```sh
-"$app/Contents/MacOS/PulpBlood" --probe
-"$app/Contents/MacOS/PulpBlood" --buttons
+Pulp.app/Contents/MacOS/Pulp --probe
+Pulp.app/Contents/MacOS/Pulp --buttons
 ```
 
-The probe launches a real window, checks its transparency flag and posts a pointer sweep to its own queue and moves the window to test the drag response. It checks the window displacement and the return to equilibrium, then exits. With Reduce Motion enabled it checks the displacement and allows a still liquid surface. The window can move 41 points right and 7 points up during this test.
+The probe opens a real window, sweeps and drags it, then checks that the liquid moves and settles. The window can move 41 points right and 7 points up. The second test works through the controls, breaks, frost and audio. Leave the pointer away from the test window while they run.
+
+## Playback and privacy
+
+Radio and noise play when you choose them, then follow your focus sessions and stop on pause and breaks. Noise is stored in the app. Radio connects to the selected station. Settings and any custom station stay in local preferences.
+
+## Updating from Pulp 1
+
+Pulp 2 uses the same settings and window position. Your session lengths, sound choice, volume and custom station carry over the first time it opens.

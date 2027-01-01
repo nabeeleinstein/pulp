@@ -143,13 +143,15 @@ struct Request { code: i64 = 0, seconds: i64 = 0 }
 
 // A link may carry a length: start?minutes=45, break?minutes=10 or start?minutes=1:30.
 fn request(url: str) -> Request {
-    let parts=url.split("?minutes=")
-    if parts.len()==1 { return Request { code:command_code(url) } }
+    // Links made for the preview keep working.
+    let link=url.replace("pulp-blood://","pulp://")
+    let parts=link.split("?minutes=")
+    if parts.len()==1 { return Request { code:command_code(link) } }
     if parts.len()!=2 { return Request {} }
     let code:i64=match parts[0] {
-        "pulp-blood://start" => 53
-        "pulp-blood://break" => 54
-        "pulp-blood://long-break" => 55
+        "pulp://start" => 53
+        "pulp://break" => 54
+        "pulp://long-break" => 55
         _ => 0
     }
     // Launchers may encode the colon.
@@ -160,39 +162,41 @@ fn request(url: str) -> Request {
 }
 
 test "links can carry a length" {
-    let focus=request("pulp-blood://start?minutes=45")
+    let focus=request("pulp://start?minutes=45")
     assert focus.code==53 && focus.seconds==2700
-    assert request("pulp-blood://start?minutes=1%3A30").seconds==90
-    assert request("pulp-blood://break?minutes=10").code==54
-    assert request("pulp-blood://break").code==54 && request("pulp-blood://break").seconds==0
-    assert request("pulp-blood://long-break").code==55
-    assert request("pulp-blood://start").code==1
-    assert request("pulp-blood://start?minutes=").code==0
-    assert request("pulp-blood://start?minutes=-5").code==0
-    assert request("pulp-blood://start?minutes=99999").code==0
-    assert request("pulp-blood://reset?minutes=5").code==0
-    assert request("pulp-blood://start?minutes=5?minutes=6").code==0
+    assert request("pulp://start?minutes=1%3A30").seconds==90
+    assert request("pulp://break?minutes=10").code==54
+    assert request("pulp://break").code==54 && request("pulp://break").seconds==0
+    assert request("pulp://long-break").code==55
+    assert request("pulp://start").code==1
+    assert request("pulp-blood://start").code==1 && request("pulp-blood://start?minutes=5").seconds==300
+    assert request("pulp://start?minutes=").code==0
+    assert request("pulp://start?minutes=-5").code==0
+    assert request("pulp://start?minutes=99999").code==0
+    assert request("pulp://reset?minutes=5").code==0
+    assert request("pulp://start?minutes=5?minutes=6").code==0
 }
 
 fn command_code(url: str) -> i64 {
     match url {
-        "pulp-blood://start" => 1
-        "pulp-blood://pause" => 2
-        "pulp-blood://resume" => 3
-        "pulp-blood://reset" => 4
-        "pulp-blood://show" => 5
-        "pulp-blood://brown" => 6
-        "pulp-blood://quiet" => 7
-        "pulp-blood://preview-brown" => 8
-        "pulp-blood://break" => 54
-        "pulp-blood://long-break" => 55
+        "pulp://start" => 1
+        "pulp://pause" => 2
+        "pulp://resume" => 3
+        "pulp://reset" => 4
+        "pulp://show" => 5
+        "pulp://brown" => 22
+        "pulp://radio" => 21
+        "pulp://quiet" => 7
+        "pulp://preview-brown" => 8
+        "pulp://break" => 54
+        "pulp://long-break" => 55
         _ => 0
     }
 }
 
 test "only explicit timer URLs are accepted" {
-    assert command_code("pulp-blood://pause")==2
-    assert command_code("pulp-blood://start?command=other")==0
+    assert command_code("pulp://pause")==2
+    assert command_code("pulp://start?command=other")==0
     assert command_code("https://example.com")==0
 }
 
@@ -372,14 +376,21 @@ fn custom_station() -> bool needs { Desktop, Launch } {
     Launch.title(dialog,text_object(c"Radio stream URL"))
     let field=Desktop.init_view(Desktop.alloc(Desktop.fields()),BoxRect {x:0.0,y:0.0,w:304.0,h:28.0})
     Desktop.hint(field,text_object(c"https://…"))
+    let store=Desktop.defaults(Desktop.preferences())
+    if Desktop.saved_text(store,text_object(c"station")) is .Some(current) { Desktop.write(field,current) }
+    Launch.description_text(dialog,text_object(c"Paste an HTTPS radio stream. Leave it blank to return to Lofi Beats."))
     Launch.accessory(dialog,field)
     Desktop.responder(Desktop.dialog_window(dialog),field)
     let _=Launch.button(dialog,text_object(c"Use station"))
     let _=Launch.button(dialog,text_object(c"Cancel"))
     let accepted=false
-    if Launch.modal(dialog)==1000 {
+    let tried=Launch.modal(dialog)==1000
+    if tried {
         let text=Launch.string_value(field)
-        if Desktop.prefix(text,text_object(c"https://")) {
+        if Desktop.length(text)==0 {
+            Desktop.forget(store,text_object(c"station"))
+            accepted=true
+        } else if Desktop.prefix(text,text_object(c"https://")) {
             if Desktop.safe_address(Desktop.addresses(),text) is .Some(url) {
                 if Desktop.hostname(url) is .Some(_host) {
                     Desktop.save_text(Desktop.defaults(Desktop.preferences()),text,text_object(c"station"))
@@ -388,6 +399,7 @@ fn custom_station() -> bool needs { Desktop, Launch } {
             }
         }
     }
+    if tried && !accepted { Desktop.beep() }
     Desktop.release(field)
     Desktop.release(dialog)
     accepted

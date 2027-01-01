@@ -109,7 +109,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
     }
     let radio:Option<Handle> = .None
     let volume=std.num.clamp(preference(c"volume",49)-1,0,100)
-    let source=if buttons_test {1} else {preference(c"source",1)}
+    let source=if buttons_test {1} else {preference(c"source",3)}
     let cues=!buttons_test && preference(c"silent",0)==0
     if !probe && !buttons_test {
         s.focus=preference(c"focus",1500)
@@ -122,6 +122,8 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
         s.angle=s.focus.to_f64()/60.0
     }
     let noise=false
+    // The chosen sound is playing, not a one-off preview.
+    let steady=false
     let armed=!buttons_test && preference(c"enabled",0)==1
     let muted=!buttons_test && preference(c"muted",0)==1
     let cue_level=std.num.clamp(preference(c"chimes",59)-1,0,100)
@@ -209,7 +211,7 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
                 activate_at(root,24.0,254.0,37)
             }
             if stage==7 {
-                assert armed && !noise
+                assert armed && noise
                 activate_at(root,24.0,254.0,37)
             }
             if stage==8 {
@@ -644,13 +646,13 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
                     s.angle=input.to_f64()/60.0
                     previous= -1
                     m.active=true
-                }
+                } else if cleared(field) { command=4 } else { Desktop.beep() }
             }
             Desktop.hidden(field,true)
             Desktop.hidden(clock,false)
             editing=false
         }
-        if command==37 { command=if armed || noise {7} else {6} }
+        if command==37 { command=if noise {7} else {6} }
         if command==18 && !probe { settings(root,listener,s,prefs,buttons_test,menu_at); menu_at=xy(210.0,42.0) }
         if command==31 || command==32 {
             let update=command==32 || custom_station()
@@ -731,7 +733,8 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
         if command==25 { cues = !cues; remember(c"silent",if cues {0} else {1}) }
         if command==20 || command==21 || command==22 {
             source=if command==20 {2} else if command==21 {3} else {1}
-            if command!=8 { remember(c"source",source); command=6 }
+            if !buttons_test { remember(c"source",source) }
+            command=6
         }
         let sound_command=command
         if command==7 || command==8 || command==36 { sync_source=false }
@@ -740,13 +743,16 @@ fn liquid_loop(app: Handle, win: Handle, listener: Handle, view: Handle, mut art
             if !buttons_test { remember(c"enabled",if armed {1} else {0}) }
         }
         if command==6 || (sync_source && command!=7 && command!=8) {
-            sound_command=if armed && s.phase==1 && s.rest==0 {6} else {7}
+            // Choosing a sound plays it at once. After that it follows the focus session.
+            let wanted=command==6 || (armed && s.phase==1 && s.rest==0)
+            sound_command=if !wanted {7} else if command!=6 && noise && steady {0} else {6}
             sync_source=false
         }
         if sound_command>=6 && sound_command<=8 || sound_command==36 {
             if player is .Some(audio) { Desktop.stop(audio) }
             if radio is .Some(stream) { Desktop.stream_stop(stream) }
             noise=false
+            steady=sound_command==6
             let gain=if muted {0.0} else {volume.to_f64().to_f32()/100.0}
             if sound_command!=7 {
                 if source==3 && sound_command==6 {
